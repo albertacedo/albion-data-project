@@ -91,18 +91,52 @@ public sealed class MarketDatabase
             CREATE INDEX IF NOT EXISTS ix_orders_seen ON orders(last_seen_utc);
 
             CREATE TABLE IF NOT EXISTS items (
-                item_id TEXT NOT NULL PRIMARY KEY,
-                name    TEXT NOT NULL,
-                tier    INTEGER,
-                enchant INTEGER
+                item_id    TEXT NOT NULL PRIMARY KEY,
+                name       TEXT NOT NULL,
+                tier       INTEGER,
+                enchant    INTEGER,
+                weight     REAL,
+                stack_size INTEGER
             );
 
             CREATE TABLE IF NOT EXISTS settings (
                 key   TEXT NOT NULL PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS routes (
+                name         TEXT NOT NULL PRIMARY KEY,
+                buy_cities   TEXT NOT NULL DEFAULT '',
+                sell_cities  TEXT NOT NULL DEFAULT '',
+                tiers        TEXT NOT NULL DEFAULT '',
+                enchantments TEXT NOT NULL DEFAULT '',
+                qualities    TEXT NOT NULL DEFAULT '',
+                updated_at   TEXT NOT NULL
+            );
             """;
         cmd.ExecuteNonQuery();
+
+        // Schema upgrades for databases created before weight/stack metadata existed.
+        EnsureColumn(cn, "items", "weight", "REAL");
+        EnsureColumn(cn, "items", "stack_size", "INTEGER");
+    }
+
+    private static void EnsureColumn(SqliteConnection cn, string table, string column, string type)
+    {
+        using (var check = cn.CreateCommand())
+        {
+            check.CommandText = $"PRAGMA table_info({table});";
+            using var reader = check.ExecuteReader();
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                    return;
+            }
+        }
+
+        using var alter = cn.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {type};";
+        alter.ExecuteNonQuery();
     }
 
     // ---------------------------------------------------------------- prices
@@ -203,30 +237,55 @@ public sealed class MarketDatabase
     {
         using var cn = Open();
         using var cmd = cn.CreateCommand();
-        cmd.CommandText = "SELECT * FROM prices WHERE 1=1";
-        if (!string.IsNullOrWhiteSpace(itemId)) { cmd.CommandText += " AND item_id = $item"; cmd.Parameters.AddWithValue("$item", itemId); }
-        if (!string.IsNullOrWhiteSpace(city)) { cmd.CommandText += " AND city = $city"; cmd.Parameters.AddWithValue("$city", city); }
-        if (quality is > 0) { cmd.CommandText += " AND quality = $q"; cmd.Parameters.AddWithValue("$q", quality); }
-        cmd.CommandText += " ORDER BY item_id, city;";
+        cmd.CommandText = """
+            SELECT p.item_id, p.city, p.quality,
+                   p.sell_price_min, p.sell_price_min_date, p.sell_price_max, p.sell_price_max_date,
+                   p.buy_price_min, p.buy_price_min_date, p.buy_price_max, p.buy_price_max_date,
+                   p.source, i.weight, i.stack_size
+            FROM prices p
+            LEFT JOIN items i ON i.item_id = p.item_id
+            WHERE 1=1
+            """;
+        if (!string.IsNullOrWhiteSpace(itemId)) { cmd.CommandText += " AND p.item_id = $item"; cmd.Parameters.AddWithValue("$item", itemId); }
+        if (!string.IsNullOrWhiteSpace(city)) { cmd.CommandText += " AND p.city = $city"; cmd.Parameters.AddWithValue("$city", city); }
+        if (quality is > 0) { cmd.CommandText += " AND p.quality = $q"; cmd.Parameters.AddWithValue("$q", quality); }
+        cmd.CommandText += " ORDER BY p.item_id, p.city;";
 
         var list = new List<MarketPrice>();
         using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var iItem = reader.GetOrdinal("item_id");
+        var iCity = reader.GetOrdinal("city");
+        var iQuality = reader.GetOrdinal("quality");
+        var iSpMin = reader.GetOrdinal("sell_price_min");
+        var iSpMinDate = reader.GetOrdinal("sell_price_min_date");
+        var iSpMax = reader.GetOrdinal("sell_price_max");
+        var iSpMaxDate = reader.GetOrdinal("sell_price_max_date");
+        var iBpMin = reader.GetOrdinal("buy_price_min");
+        var iBpMinDate = reader.GetOrdinal("buy_price_min_date");
+        var iBpMax = reader.GetOrdinal("buy_price_max");
+        var iBpMaxDate = reader.GetOrdinal("buy_price_max_date");
+        var iSource = reader.GetOrdinal("source");
+        var iWeight = reader.GetOrdinal("weight");
+        var iStack = reader.GetOrdinal("stack_size");
+
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             list.Add(new MarketPrice
             {
-                ItemId = reader.GetString(reader.GetOrdinal("item_id")),
-                City = reader.GetString(reader.GetOrdinal("city")),
-                Quality = reader.GetInt32(reader.GetOrdinal("quality")),
-                SellPriceMin = reader.GetInt32(reader.GetOrdinal("sell_price_min")),
-                SellPriceMinDate = ParseIso(reader.GetString(reader.GetOrdinal("sell_price_min_date"))),
-                SellPriceMax = reader.GetInt32(reader.GetOrdinal("sell_price_max")),
-                SellPriceMaxDate = ParseIso(reader.GetString(reader.GetOrdinal("sell_price_max_date"))),
-                BuyPriceMin = reader.GetInt32(reader.GetOrdinal("buy_price_min")),
-                BuyPriceMinDate = ParseIso(reader.GetString(reader.GetOrdinal("buy_price_min_date"))),
-                BuyPriceMax = reader.GetInt32(reader.GetOrdinal("buy_price_max")),
-                BuyPriceMaxDate = ParseIso(reader.GetString(reader.GetOrdinal("buy_price_max_date"))),
-                Source = reader.GetString(reader.GetOrdinal("source"))
+                ItemId = reader.GetString(iItem),
+                City = reader.GetString(iCity),
+                Quality = reader.GetInt32(iQuality),
+                SellPriceMin = reader.GetInt32(iSpMin),
+                SellPriceMinDate = ParseIso(reader.GetString(iSpMinDate)),
+                SellPriceMax = reader.GetInt32(iSpMax),
+                SellPriceMaxDate = ParseIso(reader.GetString(iSpMaxDate)),
+                BuyPriceMin = reader.GetInt32(iBpMin),
+                BuyPriceMinDate = ParseIso(reader.GetString(iBpMinDate)),
+                BuyPriceMax = reader.GetInt32(iBpMax),
+                BuyPriceMaxDate = ParseIso(reader.GetString(iBpMaxDate)),
+                Source = reader.GetString(iSource),
+                WeightPerUnit = reader.IsDBNull(iWeight) ? 0 : reader.GetDouble(iWeight),
+                StackSize = reader.IsDBNull(iStack) ? 1 : Math.Max(1, reader.GetInt32(iStack))
             });
         }
         return list;
@@ -411,6 +470,35 @@ public sealed class MarketDatabase
         tx.Commit();
     }
 
+    /// <summary>
+    /// Updates weight and stack size of catalogue items (from ao-bin-dumps) without
+    /// touching their names. Returns how many existing rows were updated.
+    /// </summary>
+    public async Task<int> SaveItemMetadataAsync(
+        IEnumerable<(string Id, double Weight, int StackSize)> items, CancellationToken ct = default)
+    {
+        using var cn = Open();
+        using var tx = cn.BeginTransaction();
+        using var cmd = cn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "UPDATE items SET weight = $w, stack_size = $s WHERE item_id = $id;";
+        var pId = cmd.Parameters.Add("$id", SqliteType.Text);
+        var pWeight = cmd.Parameters.Add("$w", SqliteType.Real);
+        var pStack = cmd.Parameters.Add("$s", SqliteType.Integer);
+
+        var n = 0;
+        foreach (var (id, weight, stackSize) in items)
+        {
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            pId.Value = id;
+            pWeight.Value = weight;
+            pStack.Value = Math.Max(1, stackSize);
+            n += await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        tx.Commit();
+        return n;
+    }
+
     public async Task<Dictionary<string, string>> GetItemNamesAsync(CancellationToken ct = default)
     {
         using var cn = Open();
@@ -441,6 +529,112 @@ public sealed class MarketDatabase
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
             ids.Add(reader.GetString(0));
         return ids;
+    }
+
+    // ---------------------------------------------------------------- cleanup
+
+    /// <summary>
+    /// Deletes market data older than <paramref name="retentionDays"/> days:
+    /// price rows last updated before the cutoff and orders last seen before it.
+    /// Catalogue items and settings are never touched. VACUUM runs when anything
+    /// was removed so the file actually shrinks on disk.
+    /// </summary>
+    public async Task<(int Prices, int Orders)> PurgeOldMarketDataAsync(
+        int retentionDays, CancellationToken ct = default)
+    {
+        if (retentionDays <= 0) return (0, 0);
+
+        var cutoff = DateTime.UtcNow.AddDays(-retentionDays).ToString("o", CultureInfo.InvariantCulture);
+        using var cn = Open();
+        using var tx = cn.BeginTransaction();
+
+        int prices, orders;
+        using (var cmd = cn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = "DELETE FROM prices WHERE updated_at < $cutoff;";
+            cmd.Parameters.AddWithValue("$cutoff", cutoff);
+            prices = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        using (var cmd = cn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = "DELETE FROM orders WHERE last_seen_utc < $cutoff;";
+            cmd.Parameters.AddWithValue("$cutoff", cutoff);
+            orders = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        tx.Commit();
+
+        if (prices + orders > 0)
+        {
+            using var vacuum = cn.CreateCommand();
+            vacuum.CommandText = "VACUUM;";
+            await vacuum.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        return (prices, orders);
+    }
+
+    // ---------------------------------------------------------------- routes
+
+    public async Task SaveRouteAsync(SavedRoute route, CancellationToken ct = default)
+    {
+        using var cn = Open();
+        using var cmd = cn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO routes (name, buy_cities, sell_cities, tiers, enchantments, qualities, updated_at)
+            VALUES ($name, $buy, $sell, $tiers, $ench, $qualities, $updated)
+            ON CONFLICT(name) DO UPDATE SET
+                buy_cities   = excluded.buy_cities,
+                sell_cities  = excluded.sell_cities,
+                tiers        = excluded.tiers,
+                enchantments = excluded.enchantments,
+                qualities    = excluded.qualities,
+                updated_at   = excluded.updated_at;
+            """;
+        cmd.Parameters.AddWithValue("$name", route.Name);
+        cmd.Parameters.AddWithValue("$buy", route.BuyCities);
+        cmd.Parameters.AddWithValue("$sell", route.SellCities);
+        cmd.Parameters.AddWithValue("$tiers", route.Tiers);
+        cmd.Parameters.AddWithValue("$ench", route.Enchantments);
+        cmd.Parameters.AddWithValue("$qualities", route.Qualities);
+        cmd.Parameters.AddWithValue("$updated", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<List<SavedRoute>> GetRoutesAsync(CancellationToken ct = default)
+    {
+        using var cn = Open();
+        using var cmd = cn.CreateCommand();
+        cmd.CommandText = """
+            SELECT name, buy_cities, sell_cities, tiers, enchantments, qualities
+            FROM routes ORDER BY name;
+            """;
+
+        var routes = new List<SavedRoute>();
+        using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            routes.Add(new SavedRoute
+            {
+                Name = reader.GetString(0),
+                BuyCities = reader.GetString(1),
+                SellCities = reader.GetString(2),
+                Tiers = reader.GetString(3),
+                Enchantments = reader.GetString(4),
+                Qualities = reader.GetString(5)
+            });
+        }
+        return routes;
+    }
+
+    public async Task DeleteRouteAsync(string name, CancellationToken ct = default)
+    {
+        using var cn = Open();
+        using var cmd = cn.CreateCommand();
+        cmd.CommandText = "DELETE FROM routes WHERE name = $name;";
+        cmd.Parameters.AddWithValue("$name", name);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     // -------------------------------------------------------------- settings

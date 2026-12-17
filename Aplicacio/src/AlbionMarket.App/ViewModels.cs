@@ -36,8 +36,18 @@ public sealed class FlipRow : INotifyPropertyChanged
     public double InstantRoiPercent { get; init; }
     public int ListedNetProfit { get; init; }
     public double ListedRoiPercent { get; init; }
+    public double BuyAgeHours { get; init; }
+    public double SellAgeHours { get; init; }
     public double WorstAgeHours { get; init; }
+    public string AgeText => $"{BuyAgeHours:0}h / {SellAgeHours:0}h";
     public string Source { get; init; } = "";
+    public double WeightPerUnit { get; init; }
+    public int StackSize { get; init; } = 1;
+    public long InstantStackProfit { get; init; }
+    public long ListedStackProfit { get; init; }
+
+    public string WeightText => WeightPerUnit > 0 ? $"{WeightPerUnit:0.##} kg" : "-";
+    public string StackWeightText => WeightPerUnit > 0 ? $"{WeightPerUnit * StackSize:0.#} kg" : "-";
 
     public Brush InstantBrush =>
         InstantNetProfit > 0 ? Brushes.MediumSpringGreen
@@ -100,6 +110,7 @@ public sealed class OrderRow
 public sealed class MainViewModel
 {
     public ObservableCollection<FlipRow> Flips { get; } = new();
+    public ObservableCollection<FlipRow> BulkFlips { get; } = new();
     public ObservableCollection<PriceRow> Prices { get; } = new();
     public ObservableCollection<OrderRow> Orders { get; } = new();
 
@@ -121,8 +132,14 @@ public sealed class MainViewModel
         InstantRoiPercent = f.InstantRoiPercent,
         ListedNetProfit = f.ListedNetProfit,
         ListedRoiPercent = f.ListedRoiPercent,
+        BuyAgeHours = f.BuyAgeHours,
+        SellAgeHours = f.SellAgeHours,
         WorstAgeHours = f.WorstAgeHours,
-        Source = f.Source
+        Source = f.Source,
+        WeightPerUnit = f.WeightPerUnit,
+        StackSize = f.StackSize,
+        InstantStackProfit = f.InstantStackProfit,
+        ListedStackProfit = f.ListedStackProfit
     };
 
     public PriceRow ToRow(MarketPrice p) => new()

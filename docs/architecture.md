@@ -33,8 +33,9 @@ Three inputs, one database, one calculation engine.
 | `Api/AlbionApiClient.cs` | AODP REST with batching (100 items), throttling, retries and `ratelimit-reset` handling. |
 | `Realtime/IngestServer.cs` | Minimal HTTP server on `TcpListener`, port **5099**. Receives sniffer `POST`s. |
 | `Realtime/NatsClient.cs` | Minimal NATS text-protocol client (connect, sub, msg). No dependencies. |
-| `Data/MarketDatabase.cs` | SQLite: `prices`, `orders`, `items`, `settings`. Merges prices and orders. |
-| `Engine/FlipAnalyzer.cs` | Computes NET, NET LISTED, ROI and filters by age, investment and minimum ROI. |
+| `Data/MarketDatabase.cs` | SQLite: `prices`, `orders`, `items`, `routes`, `settings`. Merges prices/orders, stores named routes and purges old market data when configured. |
+| `Engine/ItemCatalog.cs` | Downloads item names, plus weight and stack size from ao-bin-dumps `items.xml`. |
+| `Engine/FlipAnalyzer.cs` | Computes NET, NET LISTED, ROI, splits flips vs bulk and filters by age, investment and minimum ROI. |
 | `Models/` | `MarketPrice`, `MarketOrder`, `Flip`. |
 
 ## Applications
@@ -88,7 +89,29 @@ For every item and quality all cities are cross-joined:
 - **ROI** = NET / cost.
 
 Each side carries its own timestamp: if either is older than `Max age`, the opportunity
-is dropped. See [Usage](usage.md) for interpretation.
+is dropped. Optional `MaxBuyAge` / `MaxSellAge` filters can tighten one side without
+changing the other. See [Usage](usage.md) for interpretation.
+
+### Flips vs bulk
+
+Each opportunity is classified using the item catalogue metadata:
+
+- **Bulk**: stackable item (`stack_size > 1`) whose unit buy price is at most **10,000
+  silver**. These are cheap resources/consumables that only pay off in large stacks and
+  are heavy to haul, so they are ranked by net profit per full stack and shown with stack
+  size and stack weight.
+- **Flips**: everything else — expensive items, gear and non-stackable items where margin
+  per unit matters more than volume. They are ranked by net profit per unit.
+
+The two lists are kept separate in the UI and the CLI.
+
+### Database cleanup
+
+`MarketService.CleanupIfDueAsync` runs at startup and from the catalogue explorer loop.
+When `cleanupDays` is greater than 0, once that many days have passed since
+`lastCleanupUtc`, `MarketDatabase.PurgeOldMarketDataAsync` deletes price rows last updated
+before the cutoff and orders last seen before it, then runs `VACUUM` to shrink the file.
+Catalogue items and settings are never deleted. `0` (default) means keep everything.
 
 ## Paths and files
 

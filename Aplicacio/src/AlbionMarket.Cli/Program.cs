@@ -133,15 +133,36 @@ switch (cmd)
 
 static void PrintFlips(List<Flip> flips, double tax)
 {
+    var flipList = flips.Where(f => !f.IsBulk).ToList();
+    var bulkList = flips.Where(f => f.IsBulk).ToList();
+
     Console.WriteLine();
-    Console.WriteLine(string.Format("{0,-20} {1,-13} {2,9} {3,-13} {4,9} {5,9} {6,7} {7,9} {8,7} {9,5}",
-        "ITEM", "COMPRA A", "PAGUES", "VEN A", "INSTANT", "NET", "ROI", "NET LIST", "ROI L", "EDAT"));
-    Console.WriteLine(new string('-', 100));
-    foreach (var f in flips.Take(40))
+    Console.WriteLine($"FLIPS ({flipList.Count}) — items cars, marge per unitat");
+    Console.WriteLine(string.Format("{0,-20} {1,-13} {2,9} {3,-13} {4,9} {5,9} {6,7} {7,9} {8,7} {9,6} {10,9}",
+        "ITEM", "COMPRA A", "PAGUES", "VEN A", "INSTANT", "NET", "ROI", "NET LIST", "ROI L", "PES", "EDAT C/V"));
+    Console.WriteLine(new string('-', 125));
+    foreach (var f in flipList.Take(40))
     {
+        var weight = f.WeightPerUnit > 0 ? $"{f.WeightPerUnit:0.##}" : "-";
+        var age = $"{f.BuyAgeHours:0}/{f.SellAgeHours:0}h";
         Console.WriteLine($"{f.ItemId,-20} {f.BuyCity,-13} {f.BuyPrice,9:N0} {f.SellCity,-13} {f.InstantSellPrice,9:N0} " +
-                          $"{f.InstantNetProfit,9:N0} {f.InstantRoiPercent,6:0.0}% {f.ListedNetProfit,9:N0} {f.ListedRoiPercent,6:0.0}% {f.WorstAgeHours,4:0}h");
+                          $"{f.InstantNetProfit,9:N0} {f.InstantRoiPercent,6:0.0}% {f.ListedNetProfit,9:N0} {f.ListedRoiPercent,6:0.0}% {weight,6} {age,9}");
     }
-    if (flips.Count == 0) Console.WriteLine("(cap oportunitat amb els filtres actuals)");
-    Console.WriteLine($"\n{flips.Count} oportunitats · taxa {tax:P0} · dades de l'API i del sniffer local");
+    if (flipList.Count == 0) Console.WriteLine("(cap flip amb els filtres actuals)");
+
+    Console.WriteLine();
+    Console.WriteLine($"BULK ({bulkList.Count}) — items barats i apilables, benefici per pila");
+    Console.WriteLine(string.Format("{0,-20} {1,-13} {2,9} {3,-13} {4,8} {5,9} {6,7} {7,11} {8,12} {9,9}",
+        "ITEM", "COMPRA A", "PAGUES", "VEN A", "PILA", "PES/PILA", "ROI", "NET/PILA", "NET LIST/PILA", "EDAT C/V"));
+    Console.WriteLine(new string('-', 130));
+    foreach (var f in bulkList.Take(40))
+    {
+        var stackWeight = f.WeightPerUnit > 0 ? $"{f.StackWeight:0.#}" : "-";
+        var age = $"{f.BuyAgeHours:0}/{f.SellAgeHours:0}h";
+        Console.WriteLine($"{f.ItemId,-20} {f.BuyCity,-13} {f.BuyPrice,9:N0} {f.SellCity,-13} {f.StackSize,8:N0} {stackWeight,9} " +
+                          $"{f.InstantRoiPercent,6:0.0}% {f.InstantStackProfit,11:N0} {f.ListedStackProfit,12:N0} {age,9}");
+    }
+    if (bulkList.Count == 0) Console.WriteLine("(cap bulk amb els filtres actuals)");
+
+    Console.WriteLine($"\n{flips.Count} oportunitats ({flipList.Count} flips · {bulkList.Count} bulk) · taxa {tax:P0} · dades de l'API i del sniffer local");
 }

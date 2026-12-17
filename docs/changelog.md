@@ -3,6 +3,43 @@
 Chronological log of decisions and verifications. Enough to pick the thread back up from
 anywhere without reading the code.
 
+## 2026-12-17 — Session 5: flips/bulk, per-side ages, cleanup and routes
+
+- **Flips vs bulk split**: `items` now stores `weight` and `stack_size` from ao-bin-dumps
+  `items.xml` (streaming XML, fetched once and tracked by `itemMetaSynced`; older
+  databases get the columns on startup). `FlipAnalyzer` classifies stackable items with a
+  unit buy price ≤ 10,000 silver as **bulk** and ranks them by profit per full stack;
+  everything else is a **flip**, ranked by profit per unit. The UI has separate **Flips**
+  and **Bulk** tabs, and the CLI prints both sections.
+- **Per-city age filters**: the general max age remains, and optional **Antig. compra** /
+  **Antig. venda** limits can tighten each side independently (empty = no extra limit).
+  The grids now show `EDAT C/V` (buy/sell age separately) instead of only the worst age.
+  Values persist as `maxBuyAge` / `maxSellAge`.
+- **Configurable database cleanup**: *Configuració → Esborrar dades antigues de la BD*
+  offers `Mai` (default, keeps the previous decision to retain data), `Cada dia`,
+  `Cada 7 dies` and `Cada 30 dies`. When due, old rows are removed from `prices` and
+  `orders` and `VACUUM` runs; `items` and `settings` are never touched. The cadence and
+  the retention window are the same value, stored as `cleanupDays` plus
+  `lastCleanupUtc`.
+- **Named city-pair routes**: a new `routes` table stores a name, one buy city, one sell
+  city and the tier/enchantment/quality selection. The *Oportunitats* route bar can save,
+  reload and delete them; reloading applies the filters immediately.
+
+Verification:
+
+- `dotnet build`: 0 warnings, 0 errors (WPF XAML included).
+- Synthetic `FlipAnalyzer` tests: `T4_WOOD` becomes bulk with 509.49 kg per stack;
+  non-stackable `T4_BAG` and a 20,000-silver stackable artefact stay flips; buy 5 h / sell
+  10 h data is accepted with a 6 h buy limit and rejected with 4 h, an 8 h sell limit or
+  an 8 h general limit.
+- Temporary database test: purge removes old prices/orders, keeps `items`; route save,
+  overwrite and delete work.
+- Real database metadata sync: 4,733 catalogue items received weight/stack metadata
+  (11,146 names in total); the remaining ao-bin-dumps entries are quest items filtered
+  out by the catalogue importer.
+- The WPF window was not relaunched because an `albiondata-client` process was already
+  running; the build compiled the new XAML and event handlers.
+
 ## 2026-11-03 — Session 4: catalogue exploration, filters and icons
 
 - Added a background catalogue explorer: every 11 minutes it fetches the next 100 items

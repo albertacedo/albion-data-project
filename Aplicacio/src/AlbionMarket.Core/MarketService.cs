@@ -33,6 +33,7 @@ public sealed class MarketService : IAsyncDisposable
     };
 
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private readonly SemaphoreSlim _cleanupGate = new(1, 1);
     private readonly CancellationTokenSource _explorerCts = new();
     private Task? _explorerTask;
     private int _recomputeScheduled;
@@ -48,6 +49,12 @@ public sealed class MarketService : IAsyncDisposable
     public List<string> Watchlist { get; } = new();
     public string ClientPath { get; set; } = AppPaths.ForkedClientExe;
     public bool AlsoUploadToPublicProject { get; set; }
+
+    /// <summary>
+    /// How often old market data is purged: 0 = never, 7 = every 7 days delete
+    /// prices/orders older than 7 days. Catalogue items and settings are kept.
+    /// </summary>
+    public int CleanupDays { get; set; } = 0;
 
     /// <summary>Start the local client and connect NATS as soon as the app opens.</summary>
     public bool AutoStart { get; set; } = true;
@@ -80,13 +87,21 @@ public sealed class MarketService : IAsyncDisposable
     {
         Ingest.Start();
 
-        // Only download the 1 MB item dump once.
+        // Only download the item catalogue once.
         if (await Db.CountItemsAsync(ct).ConfigureAwait(false) == 0)
         {
             try { await ItemCatalog.SyncAsync(Db, m => Log?.Invoke(m), ct).ConfigureAwait(false); }
             catch (Exception ex) { Log?.Invoke($"No s'ha pogut baixar el catàleg: {ex.Message}"); }
         }
 
+        // Existing databases predate item weight/stack metadata: fetch it once.
+        if (Db.GetSetting("itemMetaSynced") != "1")
+        {
+            try { await ItemCatalog.SyncMetadataAsync(Db, m => Log?.Invoke(m), ct).ConfigureAwait(false); }
+            catch (Exception ex) { Log?.Invoke($"No s'han pogut baixar els pesos dels items: {ex.Message}"); }
+        }
+
+        await CleanupIfDueAsync(ct, recompute: false).ConfigureAwait(false);
         await RecomputeFlipsAsync(ct).ConfigureAwait(false);
         StartCatalogExplorer();
         StateChanged?.Invoke();
@@ -103,6 +118,8 @@ public sealed class MarketService : IAsyncDisposable
         Options.TaxRate = GetDouble("tax", Options.TaxRate);
         Options.SetupFee = GetDouble("setup", Options.SetupFee);
         Options.MaxAgeHours = GetDouble("maxAge", Options.MaxAgeHours);
+        Options.MaxBuyAgeHours = GetDouble("maxBuyAge", Options.MaxBuyAgeHours);
+        Options.MaxSellAgeHours = GetDouble("maxSellAge", Options.MaxSellAgeHours);
         Options.MinRoiPercent = GetDouble("minRoi", Options.MinRoiPercent);
         Options.MaxInvestment = (int)GetDouble("maxInvestment", Options.MaxInvestment);
         Options.IncludeListed = Db.GetSetting("includeListed") != "0";
@@ -110,6 +127,7 @@ public sealed class MarketService : IAsyncDisposable
         ClientPath = AppPaths.ResolveClientExe(Db.GetSetting("clientPath"));
         AlsoUploadToPublicProject = Db.GetSetting("alsoPublic") == "1";
         AutoStart = Db.GetSetting("autoStart") != "0";
+        CleanupDays = (int)GetDouble("cleanupDays", CleanupDays);
 
         var list = Db.GetSetting("watchlist");
         Watchlist.Clear();
@@ -124,14 +142,48 @@ public sealed class MarketService : IAsyncDisposable
         Db.SetSetting("tax", Options.TaxRate.ToString(CultureInfo.InvariantCulture));
         Db.SetSetting("setup", Options.SetupFee.ToString(CultureInfo.InvariantCulture));
         Db.SetSetting("maxAge", Options.MaxAgeHours.ToString(CultureInfo.InvariantCulture));
+        Db.SetSetting("maxBuyAge", Options.MaxBuyAgeHours.ToString(CultureInfo.InvariantCulture));
+        Db.SetSetting("maxSellAge", Options.MaxSellAgeHours.ToString(CultureInfo.InvariantCulture));
         Db.SetSetting("minRoi", Options.MinRoiPercent.ToString(CultureInfo.InvariantCulture));
         Db.SetSetting("maxInvestment", Options.MaxInvestment.ToString(CultureInfo.InvariantCulture));
         Db.SetSetting("includeListed", Options.IncludeListed ? "1" : "0");
         Db.SetSetting("clientPath", ClientPath);
         Db.SetSetting("alsoPublic", AlsoUploadToPublicProject ? "1" : "0");
         Db.SetSetting("autoStart", AutoStart ? "1" : "0");
+        Db.SetSetting("cleanupDays", CleanupDays.ToString(CultureInfo.InvariantCulture));
         Db.SetSetting("watchlist", string.Join(",", Watchlist));
         StateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Runs the scheduled cleanup when due. The interval and the retention window
+    /// are both <see cref="CleanupDays"/>; 0 disables it completely.
+    /// </summary>
+    public async Task CleanupIfDueAsync(CancellationToken ct = default, bool recompute = true)
+    {
+        if (CleanupDays <= 0) return;
+        if (!await _cleanupGate.WaitAsync(0, ct).ConfigureAwait(false)) return;
+
+        try
+        {
+            var lastText = Db.GetSetting("lastCleanupUtc");
+            var last = DateTime.TryParse(lastText, CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var parsed)
+                ? parsed
+                : DateTime.MinValue;
+            var now = DateTime.UtcNow;
+            if (last != DateTime.MinValue && now - last < TimeSpan.FromDays(CleanupDays)) return;
+
+            var (prices, orders) = await Db.PurgeOldMarketDataAsync(CleanupDays, ct).ConfigureAwait(false);
+            Db.SetSetting("lastCleanupUtc", now.ToString("o", CultureInfo.InvariantCulture));
+            Log?.Invoke($"Neteja de la BD: esborrades {prices:N0} files de preus i {orders:N0} ordres " +
+                        $"de més de {CleanupDays} dies.");
+            if (recompute && (prices > 0 || orders > 0))
+                await RecomputeFlipsAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) { Log?.Invoke($"Error netejant la BD: {ex.Message}"); }
+        finally { _cleanupGate.Release(); }
     }
 
     public void SetRegion(AlbionRegion region)
@@ -224,6 +276,7 @@ public sealed class MarketService : IAsyncDisposable
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(CatalogInterval, ct).ConfigureAwait(false);
+                await CleanupIfDueAsync(ct).ConfigureAwait(false);
                 await RefreshCatalogBatchAsync(ct).ConfigureAwait(false);
             }
         }
@@ -466,6 +519,7 @@ public sealed class MarketService : IAsyncDisposable
             catch (OperationCanceledException) { }
         }
         _explorerCts.Dispose();
+        _cleanupGate.Dispose();
         StopLocalClient();
         if (Nats is not null) await Nats.DisposeAsync().ConfigureAwait(false);
         await Ingest.DisposeAsync().ConfigureAwait(false);

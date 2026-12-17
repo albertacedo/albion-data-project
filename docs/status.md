@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-11-03** (session 4)_
+_Last updated: **2026-12-17** (session 5)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every work session and updated at the end — see `AGENTS.md`.
@@ -9,10 +9,6 @@ of every work session and updated at the end — see `AGENTS.md`.
 
 ### Next up
 
-- [ ] **Flips vs bulk split** — keep two separate opportunity lists and price
-      interpretations: *flips* (expensive items, very few units, margin matters more than
-      volume) and *bulk* (cheap items that only pay off in large stacks, heavy to haul).
-      Needs per-item unit weight and stack size to be useful.
 - [ ] **History and liquidity** — store `stats/history`, chart volume and 7/30-day
       average, flag low-volume items as "no market".
 - [ ] **`file://` end-to-end** — real capture, importer into `market.db`, compare with
@@ -24,10 +20,8 @@ of every work session and updated at the end — see `AGENTS.md`.
 
 ### Later
 
-- [ ] **City-pair routes** — pick two cities and show only the opportunities between them;
-      save named routes (e.g. "Thetford → Caerleon, ore") and reload them later.
-- [ ] **Weight and transport** — item weight from ao-bin-dumps, compare margin against
-      mount capacity.
+- [ ] **Weight and transport** — item weight is now stored in `items`; use it to compare
+      margin against mount capacity on a route.
 - [ ] **Alerts** — desktop notification when a watchlist item beats a target ROI.
 - [ ] **Gold tab** — `stats/gold` plus history.
 - [ ] **Daily dumps import** — `albion-online-data.com/database/` to fill history without
@@ -87,6 +81,20 @@ of every work session and updated at the end — see `AGENTS.md`.
       after the 11,132-item catalogue. The watchlist refresh remains available separately.
 - [x] Route filters use compact multi-select drop-downs for cities, tiers, enchantments and
       qualities instead of separate checkboxes or comma-separated text.
+- [x] Flips vs bulk split: item weight and stack size downloaded from ao-bin-dumps
+      `items.xml` into the `items` table; opportunities split into separate **Flips** and
+      **Bulk** tabs (bulk = stackable and unit price ≤ 10,000 silver), with stack size,
+      stack weight and profit per full stack, ranked by stack profit. CLI prints both
+      sections.
+- [x] Configurable database cleanup: *Configuració → Esborrar dades antigues de la BD*
+      (`Mai`, `Cada dia`, `Cada 7 dies`, `Cada 30 dies`) purges old prices/orders on that
+      cadence and runs `VACUUM`, keeping catalogue and settings.
+- [x] Per-city age filters in *Oportunitats*: optional **Antig. compra** and
+      **Antig. venda** limits on top of the general max age, saved in SQLite; the grid
+      shows `EDAT C/V` (buy/sell side separately) instead of only the worst age.
+- [x] Named city-pair routes: save one buy city + one sell city (plus tier/enchantment/
+      quality filters) under a name in the `routes` table, reload them from
+      *Oportunitats* and delete them.
 
 ## How to update this page
 

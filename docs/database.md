@@ -49,12 +49,36 @@ history.
 
 ### `items` — catalogue
 
-`item_id`, `name`, `tier`, `enchant`. Downloaded once and reused.
+`item_id`, `name`, `tier`, `enchant`, `weight` (kg per unit) and `stack_size` (maximum
+stack; `1` for non-stackable items). Names come from ao-bin-dumps `items.txt`; weight and
+stack size from `items.xml`, fetched once automatically (tracked by `itemMetaSynced`) or
+from the *Sincronitzar catàleg d'items* button. Older databases gain the two columns on
+startup.
+
+### `routes` — saved opportunity filters
+
+| Column | Notes |
+|---|---|
+| `name` | route name, primary key |
+| `buy_cities`, `sell_cities` | comma-separated city names |
+| `tiers`, `enchantments`, `qualities` | comma-separated filter values |
+| `updated_at` | last save |
+
+Saving an existing name overwrites the route.
 
 ### `settings` — preferences
 
-Text key/value. Keys: `region`, `tax`, `setup`, `maxAge`, `minRoi`, `maxInvestment`,
-`includeListed`, `clientPath`, `alsoPublic`, `watchlist`.
+Text key/value. Keys: `region`, `tax`, `setup`, `maxAge`, `maxBuyAge`, `maxSellAge`,
+`minRoi`, `maxInvestment`, `includeListed`, `clientPath`, `alsoPublic`, `autoStart`,
+`cleanupDays`, `lastCleanupUtc`, `itemMetaSynced`, `watchlist` and the opportunity filter
+settings. `maxBuyAge` / `maxSellAge` are `0` when no extra per-side limit is set.
+
+### Cleanup
+
+`cleanupDays` is `0` (never, default) or `1`/`7`/`30`. When that many days have passed
+since `lastCleanupUtc`, the app deletes rows from `prices` with `updated_at` before the
+cutoff and from `orders` with `last_seen_utc` before it, then runs `VACUUM`. Tables `items`
+and `settings` are never purged.
 
 ## Journal mode
 

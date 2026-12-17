@@ -12,10 +12,14 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private const string NoRoute = "Cap ruta";
+
     private MarketService? _svc;
     private bool _busy;
     private int _countTicks;
+    private bool _loadingRoutes;
     private List<Flip> _allFlips = new();
+    private List<SavedRoute> _routes = new();
 
     public MainWindow()
     {
@@ -38,6 +42,7 @@ public partial class MainWindow : Window
 
         LoadSettingsIntoUi();
         LoadOpportunityFilters();
+        await LoadRoutesAsync();
         AppendLog($"Base de dades: {_svc.Db.FilePath}");
         AppendLog($"Catàleg: {_vm.ItemNames.Count} items · preus en caché: {await _svc.Db.CountPricesAsync()}");
         await RefreshApiItemsCountAsync();
@@ -77,12 +82,40 @@ public partial class MainWindow : Window
         MaxInvestBox.Text = _svc.Options.MaxInvestment.ToString(CultureInfo.InvariantCulture);
         MinRoiBox.Text = _svc.Options.MinRoiPercent.ToString("0.#", CultureInfo.InvariantCulture);
         MaxAgeBox.Text = _svc.Options.MaxAgeHours.ToString("0.#", CultureInfo.InvariantCulture);
+        MaxBuyAgeBox.Text = _svc.Options.MaxBuyAgeHours > 0
+            ? _svc.Options.MaxBuyAgeHours.ToString("0.#", CultureInfo.InvariantCulture)
+            : "";
+        MaxSellAgeBox.Text = _svc.Options.MaxSellAgeHours > 0
+            ? _svc.Options.MaxSellAgeHours.ToString("0.#", CultureInfo.InvariantCulture)
+            : "";
         ListedCheck.IsChecked = _svc.Options.IncludeListed;
         ClientPathBox.Text = _svc.ClientPath;
         AlsoPublicCheck.IsChecked = _svc.AlsoUploadToPublicProject;
         AutoStartCheck.IsChecked = _svc.AutoStart;
+        SelectCleanupOption(_svc.CleanupDays);
         WatchlistBox.Text = string.Join(Environment.NewLine, _svc.Watchlist);
         PortText.Text = _svc.IngestPort.ToString();
+    }
+
+    private void SelectCleanupOption(int days)
+    {
+        foreach (var item in CleanupCombo.Items.OfType<ComboBoxItem>())
+        {
+            if (int.TryParse(item.Tag?.ToString(), out var value) && value == days)
+            {
+                CleanupCombo.SelectedItem = item;
+                return;
+            }
+        }
+        if (CleanupCombo.Items.Count > 0) CleanupCombo.SelectedIndex = 0;
+    }
+
+    private int SelectedCleanupDays()
+    {
+        if (CleanupCombo.SelectedItem is ComboBoxItem item &&
+            int.TryParse(item.Tag?.ToString(), out var value))
+            return value;
+        return 0;
     }
 
     private void Loaded_Region(AlbionRegion region)
@@ -131,8 +164,14 @@ public partial class MainWindow : Window
             (enchantments.Count == 0 || enchantments.Contains(ItemEnchantment(f.ItemId).ToString(CultureInfo.InvariantCulture))) &&
             (qualities.Count == 0 || qualities.Contains(f.Quality.ToString(CultureInfo.InvariantCulture)))).ToList();
 
+        var flips = filtered.Where(f => !f.IsBulk).ToList();
+        var bulk = filtered.Where(f => f.IsBulk).ToList();
         _vm.Flips.Clear();
-        foreach (var flip in filtered) _vm.Flips.Add(_vm.ToRow(flip));
+        foreach (var flip in flips) _vm.Flips.Add(_vm.ToRow(flip));
+        _vm.BulkFlips.Clear();
+        foreach (var flip in bulk) _vm.BulkFlips.Add(_vm.ToRow(flip));
+        FlipsTab.Header = $"Flips ({flips.Count})";
+        BulkTab.Header = $"Bulk ({bulk.Count})";
         FlipsCountText.Text = $"{filtered.Count} de {_allFlips.Count} oportunitats";
 
         if (save && _svc is not null)
@@ -160,6 +199,108 @@ public partial class MainWindow : Window
 
     private static void SetFilterSelection(MultiSelectComboBox filter, string? value) =>
         filter.SetSelectedValues((value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    // ----------------------------------------------------------------- routes
+
+    private async Task LoadRoutesAsync(string? selectName = null)
+    {
+        if (_svc is null) return;
+
+        _routes = await _svc.Db.GetRoutesAsync();
+        var names = new List<string> { NoRoute };
+        names.AddRange(_routes.Select(r => r.Name));
+
+        _loadingRoutes = true;
+        try
+        {
+            RouteCombo.ItemsSource = names;
+            RouteCombo.SelectedItem = selectName is not null && names.Contains(selectName)
+                ? selectName
+                : NoRoute;
+        }
+        finally { _loadingRoutes = false; }
+
+        RouteHintText.Text = _routes.Count == 0
+            ? "Encara no n'hi ha cap de desada."
+            : $"{_routes.Count} rutes desades.";
+    }
+
+    private void RouteCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingRoutes || _svc is null) return;
+
+        var name = RouteCombo.SelectedItem as string;
+        if (string.IsNullOrEmpty(name) || name == NoRoute)
+        {
+            RouteNameBox.Text = "";
+            RouteHintText.Text = _routes.Count == 0
+                ? "Encara no n'hi ha cap de desada."
+                : $"{_routes.Count} rutes desades.";
+            return;
+        }
+
+        var route = _routes.FirstOrDefault(r => r.Name == name);
+        if (route is null) return;
+
+        RouteNameBox.Text = route.Name;
+        RouteHintText.Text = $"{route.BuyCities} → {route.SellCities}";
+        SetFilterSelection(BuyCityFilterCombo, route.BuyCities);
+        SetFilterSelection(SellCityFilterCombo, route.SellCities);
+        SetFilterSelection(TierFilterCombo, route.Tiers);
+        SetFilterSelection(EnchantmentFilterCombo, route.Enchantments);
+        SetFilterSelection(QualityFilterCombo, route.Qualities);
+        ApplyOpportunityFilters(save: true);
+        AppendLog($"Ruta aplicada: {route.Name}.");
+    }
+
+    private async void SaveRoute_Click(object sender, RoutedEventArgs e)
+    {
+        if (_svc is null) return;
+
+        var buyCities = BuyCityFilterCombo.SelectedValues();
+        var sellCities = SellCityFilterCombo.SelectedValues();
+        if (buyCities.Count != 1 || sellCities.Count != 1)
+        {
+            AppendLog("Una ruta necessita exactament una ciutat de compra i una de venda.");
+            return;
+        }
+
+        var buy = buyCities.First();
+        var sell = sellCities.First();
+        var name = RouteNameBox.Text.Trim();
+        if (name.Length == 0) name = $"{buy} → {sell}";
+
+        var route = new SavedRoute
+        {
+            Name = name,
+            BuyCities = buy,
+            SellCities = sell,
+            Tiers = string.Join(",", TierFilterCombo.SelectedValues()),
+            Enchantments = string.Join(",", EnchantmentFilterCombo.SelectedValues()),
+            Qualities = string.Join(",", QualityFilterCombo.SelectedValues())
+        };
+
+        await _svc.Db.SaveRouteAsync(route);
+        await LoadRoutesAsync(name);
+        AppendLog($"Ruta desada: {name} ({buy} → {sell}).");
+    }
+
+    private async void DeleteRoute_Click(object sender, RoutedEventArgs e)
+    {
+        if (_svc is null) return;
+
+        var name = RouteCombo.SelectedItem as string;
+        if (string.IsNullOrEmpty(name) || name == NoRoute)
+        {
+            AppendLog("Selecciona una ruta desada abans d'esborrar-la.");
+            return;
+        }
+
+        await _svc.Db.DeleteRouteAsync(name);
+        RouteNameBox.Text = "";
+        await LoadRoutesAsync();
+        AppendLog($"Ruta esborrada: {name}.");
+    }
 
     private static string ItemTier(string itemId) =>
         itemId.Split('_', 2)[0].ToUpperInvariant();
@@ -297,6 +438,7 @@ public partial class MainWindow : Window
         _svc.ClientPath = ClientPathBox.Text.Trim();
         _svc.AlsoUploadToPublicProject = AlsoPublicCheck.IsChecked == true;
         _svc.AutoStart = AutoStartCheck.IsChecked == true;
+        _svc.CleanupDays = SelectedCleanupDays();
 
         _svc.Watchlist.Clear();
         _svc.Watchlist.AddRange(WatchlistBox.Text
@@ -308,6 +450,7 @@ public partial class MainWindow : Window
         RegionLabel.Text = _svc.Region.ToString();
         AppendLog("Configuració desada.");
         RefreshState();
+        if (_svc.CleanupDays > 0) _ = _svc.CleanupIfDueAsync();
     }
 
     private async void SyncItems_Click(object sender, RoutedEventArgs e)
@@ -325,6 +468,8 @@ public partial class MainWindow : Window
 
         _svc.Options.MinRoiPercent = ReadDouble(MinRoiBox.Text, 10);
         _svc.Options.MaxAgeHours = ReadDouble(MaxAgeBox.Text, 48);
+        _svc.Options.MaxBuyAgeHours = ReadOptionalAge(MaxBuyAgeBox.Text);
+        _svc.Options.MaxSellAgeHours = ReadOptionalAge(MaxSellAgeBox.Text);
         _svc.Options.IncludeListed = ListedCheck.IsChecked == true;
         _svc.SaveSettings();
 
@@ -336,6 +481,16 @@ public partial class MainWindow : Window
     {
         text = text.Replace(',', '.');
         return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : fallback;
+    }
+
+    /// <summary>Empty box means "no extra limit" (0).</summary>
+    private static double ReadOptionalAge(string text)
+    {
+        text = (text ?? "").Replace(',', '.').Trim();
+        if (text.Length == 0) return 0;
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0
+            ? v
+            : 0;
     }
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)

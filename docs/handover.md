@@ -114,6 +114,9 @@ The `settings` table stores everything the UI configures. Current values (2026-1
 | `alsoPublic` | `0` | don't upload to the public AODP |
 | `autoStart` | *(absent = on)* | start client + NATS when the app opens |
 | `clientPath` | absolute path | **machine-specific** |
+| `cleanupDays` | *(absent = 0)* | 0 = keep everything; 1/7/30 = purge older market data on that cadence |
+| `lastCleanupUtc` | ISO timestamp | last automatic cleanup |
+| `itemMetaSynced` | `1` | weight/stack metadata downloaded from ao-bin-dumps |
 | `watchlist` | 55 items | T4–T8 raw materials and bags |
 
 `clientPath` is the only truly machine-specific value: if the stored path does not exist,

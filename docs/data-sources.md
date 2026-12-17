@@ -11,7 +11,8 @@ table, and all of them go through the same filter before becoming opportunities.
   - `/stats/prices/{item1,item2,…}.json?locations=…&qualities=…` — up to 100 items per request.
   - `/stats/history/…` — planned for the history phase.
   - `/stats/gold.json` — planned.
-- Catalogue: `items.json` (~11,000 names) stored in the `items` table.
+- Catalogue: `ao-bin-dumps/formatted/items.txt` (~11,000 names) stored in the `items`
+  table; `ao-bin-dumps/items.xml` supplies each item's weight and maximum stack size.
 
 ### Rate limit (important)
 

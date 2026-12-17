@@ -19,6 +19,15 @@ public static class FlipAnalyzer
         var now = nowUtc ?? DateTime.UtcNow;
         var flips = new List<Flip>();
 
+        // The general max age always applies; the optional per-side limits can
+        // only make it stricter (never looser).
+        var maxBuyAge = options.MaxBuyAgeHours > 0
+            ? Math.Min(options.MaxAgeHours, options.MaxBuyAgeHours)
+            : options.MaxAgeHours;
+        var maxSellAge = options.MaxSellAgeHours > 0
+            ? Math.Min(options.MaxAgeHours, options.MaxSellAgeHours)
+            : options.MaxAgeHours;
+
         foreach (var group in prices.GroupBy(p => (p.ItemId, p.Quality)))
         {
             var rows = group
@@ -27,10 +36,10 @@ public static class FlipAnalyzer
             if (rows.Count < 2) continue;
 
             var buys = rows
-                .Where(p => p.SellPriceMin > 0 && AgeHours(p.SellPriceMinDate, now) <= options.MaxAgeHours)
+                .Where(p => p.SellPriceMin > 0 && AgeHours(p.SellPriceMinDate, now) <= maxBuyAge)
                 .ToList();
             var sells = rows
-                .Where(p => p.BuyPriceMax > 0 && AgeHours(p.BuyPriceMaxDate, now) <= options.MaxAgeHours)
+                .Where(p => p.BuyPriceMax > 0 && AgeHours(p.BuyPriceMaxDate, now) <= maxSellAge)
                 .ToList();
             if (buys.Count == 0 || sells.Count == 0) continue;
 
@@ -46,7 +55,7 @@ public static class FlipAnalyzer
             // Listed: undercut the cheapest sell order in that other city.
             var listed = rows
                 .Where(p => !SameCity(p.City, buy.City) && p.SellPriceMin > 0 &&
-                            AgeHours(p.SellPriceMinDate, now) <= options.MaxAgeHours)
+                            AgeHours(p.SellPriceMinDate, now) <= maxSellAge)
                 .MaxBy(p => p.SellPriceMin);
 
             var instantNet = NetAfterTaxes(instant.BuyPriceMax, buy.SellPriceMin, options.TaxRate, 0);
@@ -60,6 +69,9 @@ public static class FlipAnalyzer
             var passesInstant = instantNet > 0 && instantRoi >= options.MinRoiPercent;
             var passesListed = options.IncludeListed && listedNet > 0 && listedRoi >= options.MinRoiPercent;
             if (!passesInstant && !passesListed) continue;
+
+            var stackSize = Math.Max(1, buy.StackSize);
+            var isBulk = stackSize > 1 && buy.SellPriceMin <= options.BulkMaxUnitPrice;
 
             flips.Add(new Flip
             {
@@ -76,14 +88,27 @@ public static class FlipAnalyzer
                 ListedRoiPercent = Math.Round(listedRoi, 1),
                 BuyAgeHours = Math.Round(AgeHours(buy.SellPriceMinDate, now), 1),
                 SellAgeHours = Math.Round(AgeHours(instant.BuyPriceMaxDate, now), 1),
-                Source = CombineSources(buy, instant)
+                Source = CombineSources(buy, instant),
+                WeightPerUnit = buy.WeightPerUnit,
+                StackSize = stackSize,
+                IsBulk = isBulk
             });
         }
 
-        return flips
+        // Flips are ranked by profit per unit (margin, few units);
+        // bulk by profit for one full stack (volume, heavy to haul).
+        var flipList = flips
+            .Where(f => !f.IsBulk)
             .OrderByDescending(f => Math.Max(f.InstantNetProfit, f.ListedNetProfit))
             .ThenByDescending(f => f.InstantRoiPercent)
             .ToList();
+        var bulkList = flips
+            .Where(f => f.IsBulk)
+            .OrderByDescending(f => Math.Max(f.InstantStackProfit, f.ListedStackProfit))
+            .ThenByDescending(f => f.InstantRoiPercent)
+            .ToList();
+
+        return flipList.Concat(bulkList).ToList();
     }
 
     public static double AgeHours(DateTime dateUtc, DateTime nowUtc) =>

@@ -69,6 +69,12 @@ public sealed class MarketPrice
 
     /// <summary>"api", "sniffer" or "mixed" - set when read back from the local database.</summary>
     [JsonIgnore] public string Source { get; set; } = "api";
+
+    /// <summary>Unit weight in kg from the item catalogue (0 when unknown).</summary>
+    [JsonIgnore] public double WeightPerUnit { get; set; }
+
+    /// <summary>Maximum stack size from the item catalogue (1 when not stackable).</summary>
+    [JsonIgnore] public int StackSize { get; set; } = 1;
 }
 
 /// <summary>Maps the numeric location ids used by the game packets to display names.</summary>

@@ -31,6 +31,27 @@ public sealed class Flip
     /// <summary>"api", "sniffer" or "mixed" - where the two sides came from.</summary>
     public string Source { get; init; } = "api";
 
+    /// <summary>Unit weight in kg from the item catalogue (0 when unknown).</summary>
+    public double WeightPerUnit { get; init; }
+
+    /// <summary>Maximum stack size from the item catalogue (1 when not stackable).</summary>
+    public int StackSize { get; init; } = 1;
+
+    /// <summary>
+    /// True for cheap, stackable items that only pay off in large stacks (bulk).
+    /// False for expensive, single-unit flips where margin matters more than volume.
+    /// </summary>
+    public bool IsBulk { get; init; }
+
+    /// <summary>Weight of one full stack, in kg.</summary>
+    public double StackWeight => WeightPerUnit * StackSize;
+
+    /// <summary>Instant-sale profit for one full stack.</summary>
+    public long InstantStackProfit => (long)InstantNetProfit * StackSize;
+
+    /// <summary>Listed-sale profit for one full stack.</summary>
+    public long ListedStackProfit => (long)ListedNetProfit * StackSize;
+
     public bool IsStale(double maxAgeHours) => WorstAgeHours > maxAgeHours;
 }
 
@@ -42,8 +63,20 @@ public sealed class FlipOptions
     /// <summary>Fee paid when creating a sell order (only relevant for the "listed" flavour).</summary>
     public double SetupFee { get; set; } = 0.025;
 
-    /// <summary>Ignore any side of the trade older than this.</summary>
+    /// <summary>Ignore any side of the trade older than this (general limit).</summary>
     public double MaxAgeHours { get; set; } = 48;
+
+    /// <summary>
+    /// Optional extra limit for the buy side only (0 = no extra limit).
+    /// The general <see cref="MaxAgeHours"/> still applies.
+    /// </summary>
+    public double MaxBuyAgeHours { get; set; }
+
+    /// <summary>
+    /// Optional extra limit for the sell side only (0 = no extra limit).
+    /// The general <see cref="MaxAgeHours"/> still applies.
+    /// </summary>
+    public double MaxSellAgeHours { get; set; }
 
     /// <summary>Only keep opportunities above this return on investment.</summary>
     public double MinRoiPercent { get; set; } = 10;
@@ -56,4 +89,10 @@ public sealed class FlipOptions
 
     /// <summary>Cities excluded as a buy source (e.g. the one you are sitting in).</summary>
     public HashSet<string> ExcludedBuyCities { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Stackable items with a unit price at or below this value are classified as bulk.
+    /// More expensive stackable items (rare artefacts, enchanted gear) remain flips.
+    /// </summary>
+    public int BulkMaxUnitPrice { get; set; } = 10_000;
 }
