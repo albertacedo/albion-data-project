@@ -233,7 +233,8 @@ public sealed class MarketDatabase
     }
 
     public async Task<List<MarketPrice>> GetPricesAsync(
-        string? itemId = null, string? city = null, int? quality = null, CancellationToken ct = default)
+        string? itemId = null, string? city = null, int? quality = null,
+        bool onlyActive = false, CancellationToken ct = default)
     {
         using var cn = Open();
         using var cmd = cn.CreateCommand();
@@ -246,6 +247,8 @@ public sealed class MarketDatabase
             LEFT JOIN items i ON i.item_id = p.item_id
             WHERE 1=1
             """;
+        if (onlyActive)
+            cmd.CommandText += " AND (p.sell_price_min > 0 OR p.sell_price_max > 0 OR p.buy_price_min > 0 OR p.buy_price_max > 0)";
         if (!string.IsNullOrWhiteSpace(itemId)) { cmd.CommandText += " AND p.item_id = $item"; cmd.Parameters.AddWithValue("$item", itemId); }
         if (!string.IsNullOrWhiteSpace(city)) { cmd.CommandText += " AND p.city = $city"; cmd.Parameters.AddWithValue("$city", city); }
         if (quality is > 0) { cmd.CommandText += " AND p.quality = $q"; cmd.Parameters.AddWithValue("$q", quality); }

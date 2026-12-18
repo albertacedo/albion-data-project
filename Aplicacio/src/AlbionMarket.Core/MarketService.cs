@@ -11,27 +11,12 @@ namespace AlbionMarket.Core;
 
 /// <summary>
 /// Orchestrates the three data sources so the UI only has to talk to one object:
-///  1. the public REST API (watchlist snapshots),
+///  1. the public REST API (favourite items snapshots and catalogue explorer),
 ///  2. the local sniffer (albiondata-client POSTing to our ingest port),
 ///  3. the public NATS deduped feed (realtime, same data paid tools use).
 /// </summary>
 public sealed class MarketService : IAsyncDisposable
 {
-    private static readonly string[] DefaultWatchlist =
-    {
-        "T4_WOOD", "T5_WOOD", "T6_WOOD", "T7_WOOD", "T8_WOOD",
-        "T4_ORE", "T5_ORE", "T6_ORE", "T7_ORE", "T8_ORE",
-        "T4_HIDE", "T5_HIDE", "T6_HIDE", "T7_HIDE", "T8_HIDE",
-        "T4_FIBER", "T5_FIBER", "T6_FIBER", "T7_FIBER", "T8_FIBER",
-        "T4_ROCK", "T5_ROCK", "T6_ROCK", "T7_ROCK", "T8_ROCK",
-        "T4_PLANKS", "T5_PLANKS", "T6_PLANKS", "T7_PLANKS", "T8_PLANKS",
-        "T4_METALBAR", "T5_METALBAR", "T6_METALBAR", "T7_METALBAR", "T8_METALBAR",
-        "T4_LEATHER", "T5_LEATHER", "T6_LEATHER", "T7_LEATHER", "T8_LEATHER",
-        "T4_CLOTH", "T5_CLOTH", "T6_CLOTH", "T7_CLOTH", "T8_CLOTH",
-        "T4_STONEBLOCK", "T5_STONEBLOCK", "T6_STONEBLOCK", "T7_STONEBLOCK", "T8_STONEBLOCK",
-        "T4_BAG", "T5_BAG", "T6_BAG", "T7_BAG", "T8_BAG"
-    };
-
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly SemaphoreSlim _cleanupGate = new(1, 1);
     private readonly CancellationTokenSource _explorerCts = new();
@@ -46,7 +31,7 @@ public sealed class MarketService : IAsyncDisposable
 
     public FlipOptions Options { get; } = new();
     public AlbionRegion Region { get; private set; } = AlbionRegion.Europe;
-    public List<string> Watchlist { get; } = new();
+    public List<string> Favorites { get; } = new();
     public string ClientPath { get; set; } = AppPaths.ForkedClientExe;
     public bool AlsoUploadToPublicProject { get; set; }
 
@@ -129,11 +114,19 @@ public sealed class MarketService : IAsyncDisposable
         AutoStart = Db.GetSetting("autoStart") != "0";
         CleanupDays = (int)GetDouble("cleanupDays", CleanupDays);
 
-        var list = Db.GetSetting("watchlist");
-        Watchlist.Clear();
+        var list = Db.GetSetting("favorites");
+        if (string.IsNullOrWhiteSpace(list))
+        {
+            // Migrate the old watchlist setting the first time the new
+            // favourites setting is missing.
+            list = Db.GetSetting("watchlist");
+            if (!string.IsNullOrWhiteSpace(list))
+                Db.SetSetting("favorites", list);
+        }
+        Favorites.Clear();
         if (!string.IsNullOrWhiteSpace(list))
-            Watchlist.AddRange(list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-        if (Watchlist.Count == 0) Watchlist.AddRange(DefaultWatchlist);
+            Favorites.AddRange(list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.OrdinalIgnoreCase));
     }
 
     public void SaveSettings()
@@ -151,7 +144,7 @@ public sealed class MarketService : IAsyncDisposable
         Db.SetSetting("alsoPublic", AlsoUploadToPublicProject ? "1" : "0");
         Db.SetSetting("autoStart", AutoStart ? "1" : "0");
         Db.SetSetting("cleanupDays", CleanupDays.ToString(CultureInfo.InvariantCulture));
-        Db.SetSetting("watchlist", string.Join(",", Watchlist));
+        Db.SetSetting("favorites", string.Join(",", Favorites));
         StateChanged?.Invoke();
     }
 
@@ -221,7 +214,11 @@ public sealed class MarketService : IAsyncDisposable
 
     // ------------------------------------------------------------------ api
 
-    public async Task RefreshWatchlistAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Refreshes the favourite items from the API: all main cities, qualities 1–5
+    /// and every enchantment variant that exists in the catalogue.
+    /// </summary>
+    public async Task RefreshFavoritesAsync(CancellationToken ct = default)
     {
         if (!await _refreshGate.WaitAsync(0, ct).ConfigureAwait(false))
         {
@@ -231,23 +228,29 @@ public sealed class MarketService : IAsyncDisposable
 
         try
         {
-            Log?.Invoke($"Actualitzant {Watchlist.Count} items des de {Api.BaseUrl}...");
-            // Fetch every quality for the watchlist. Restricting this to quality 1
-            // made route filters appear to be missing most item variants.
-            var prices = await Api.GetPricesAsync(Watchlist, Locations.MainCities, new[] { 1, 2, 3, 4, 5 }, ct)
+            if (Favorites.Count == 0)
+            {
+                Log?.Invoke("Preferits: no n'hi ha cap; no es consulta l'API.");
+                return;
+            }
+
+            var expanded = await ExpandFavoriteItemsAsync(ct).ConfigureAwait(false);
+            Log?.Invoke($"Actualitzant {Favorites.Count} preferits ({expanded.Count} variants amb encanteris) des de {Api.BaseUrl}...");
+            var prices = await Api.GetPricesAsync(expanded, Locations.MainCities, new[] { 1, 2, 3, 4, 5 }, ct)
                 .ConfigureAwait(false);
 
             var usable = prices.Where(p => p.City.Length > 0).ToList();
             await Db.MergePricesAsync(usable, "api", ct).ConfigureAwait(false);
 
             LastRefreshUtc = DateTime.UtcNow;
-            Log?.Invoke($"Rebut {usable.Count} files de preus.");
+            Log?.Invoke($"Preferits: rebut {usable.Count} files de preus.");
 
             await RecomputeFlipsAsync(ct).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            Log?.Invoke($"Error actualitzant: {ex.Message}");
+            Log?.Invoke($"Error actualitzant preferits: {ex.Message}");
         }
         finally
         {
@@ -257,8 +260,43 @@ public sealed class MarketService : IAsyncDisposable
     }
 
     /// <summary>
-    /// Slowly walks the full item catalogue instead of limiting API snapshots to
-    /// the user's watchlist. AODP Europe has recently allowed only one request per
+    /// Expands each favourite base id into every existing enchantment variant
+    /// (for example T4_BAG, T4_BAG@1 … T4_BAG@4) using the local catalogue.
+    /// </summary>
+    private async Task<List<string>> ExpandFavoriteItemsAsync(CancellationToken ct)
+    {
+        var favorites = Favorites
+            .Where(f => !string.IsNullOrWhiteSpace(f))
+            .Select(f => f.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var catalogue = await Db.GetItemIdsAsync(ct).ConfigureAwait(false);
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var favorite in favorites)
+        {
+            result.Add(favorite);
+            var baseId = BaseItemId(favorite);
+            foreach (var id in catalogue)
+            {
+                if (id.Equals(baseId, StringComparison.OrdinalIgnoreCase) ||
+                    id.StartsWith(baseId + "@", StringComparison.OrdinalIgnoreCase))
+                    result.Add(id);
+            }
+        }
+
+        return result.OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static string BaseItemId(string itemId)
+    {
+        var at = itemId.IndexOf('@');
+        return at > 0 ? itemId[..at] : itemId;
+    }
+
+    /// <summary>
+    /// Slowly walks the full item catalogue after the favourite snapshots.
+    /// AODP Europe has recently allowed only one request per
     /// ten-minute window, so the deliberate eleven-minute interval is conservative.
     /// The cursor is stored in SQLite and survives restarts.
     /// </summary>
@@ -318,29 +356,6 @@ public sealed class MarketService : IAsyncDisposable
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) { Log?.Invoke($"Error en l'exploració API: {ex.Message}"); }
         finally { _refreshGate.Release(); }
-    }
-
-    public async Task<List<MarketPrice>> QueryItemAsync(string itemId, CancellationToken ct = default)
-    {
-        // Prefer the API for an on-demand search, then fall back to the cache.
-        try
-        {
-            var fresh = await Api.GetPricesAsync(new[] { itemId }, Locations.MainCities, null, ct).ConfigureAwait(false);
-            var usable = fresh.Where(p => p.HasSell || p.HasBuy).ToList();
-            if (usable.Count > 0)
-            {
-                await Db.MergePricesAsync(usable, "api", ct).ConfigureAwait(false);
-
-                // An on-demand query is a successful API round-trip too: the
-                // header should stop saying "dades en caché" after it.
-                LastRefreshUtc = DateTime.UtcNow;
-                StateChanged?.Invoke();
-                return usable;
-            }
-        }
-        catch (Exception ex) { Log?.Invoke($"Consulta en línia fallida: {ex.Message}"); }
-
-        return await Db.GetPricesAsync(itemId, ct: ct).ConfigureAwait(false);
     }
 
     // -------------------------------------------------------------- sniffer

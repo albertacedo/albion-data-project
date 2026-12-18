@@ -95,7 +95,7 @@ Get-Content .\albiondata-client.log -Tail 10   # should list the capture device
 you want the old snapshots).
 
 Without it the app starts empty: the first run downloads the item catalogue (~11,000
-names) and asks the API for the watchlist. With Europe's limit of **1 request per
+names) and asks the API for the favourites. With Europe's limit of **1 request per
 10 minutes** that first fill takes a while; the sniffer and NATS fill the rest.
 
 ### Settings live inside the database
@@ -117,7 +117,7 @@ The `settings` table stores everything the UI configures. Current values (2026-1
 | `cleanupDays` | *(absent = 0)* | 0 = keep everything; 1/7/30 = purge older market data on that cadence |
 | `lastCleanupUtc` | ISO timestamp | last automatic cleanup |
 | `itemMetaSynced` | `1` | weight/stack metadata downloaded from ao-bin-dumps |
-| `watchlist` | 55 items | T4–T8 raw materials and bags |
+| `favorites` | comma-separated IDs | favourite items, requested from the API on app start (old `watchlist` is migrated automatically) |
 
 `clientPath` is the only truly machine-specific value: if the stored path does not exist,
 the app silently falls back to `Client\albiondata-client.exe`. `autoStart` only appears in
@@ -137,7 +137,7 @@ select key, value from settings;
    **«Client local iniciat en segon pla»**.
 4. `Invoke-WebRequest http://localhost:5099/health` → `200`.
 5. *Sniffer local* tab: counters move as NATS writes orders.
-6. *Preus* tab: search `T4_BAG`; you should see rows with FONT `api`/`nats`/`sniffer`.
+6. *Preus* tab: all products with stored prices should be listed with favourites first; filter `T4_BAG`, click the row and check the detail panel with FONT `api`/`nats`/`sniffer`; double-click the photo and check the star appears.
 7. *Oportunitats*: 40–60 rows with ROI ≥ 10 % and age ≤ 48 h.
 
 ## Traps learned the hard way

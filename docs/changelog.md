@@ -3,6 +3,41 @@
 Chronological log of decisions and verifications. Enough to pick the thread back up from
 anywhere without reading the code.
 
+## 2026-12-18 — Session 6: Preus browser, favourites and Black Market sell-only
+
+- **Preus is database-only**: the tab no longer calls the API or offers a refresh action;
+  it loads active price rows from `market.db` via `GetPricesAsync(onlyActive: true)`.
+  Rows are aggregated into one row per product + enchantment + quality, showing all cities,
+  the buy/sell price range (for example `3,000–7,000`) and the oldest timestamp. Clicking a
+  row opens a per-city detail panel below the list. The filter searches locally by name,
+  ID, enchantment, quality, city or tier.
+- **Fixed row-click opening**: `MainTabs_SelectionChanged` was reacting to the
+  `SelectionChanged` bubbling from the `DataGrid`, reloading the list and closing the
+  detail panel immediately. It now only reacts when a `TabItem` actually changes.
+- **Preferits (favourites)**: the `watchlist` setting is migrated to `favorites`; on app
+  start the favourites are requested first from the API for all main cities, qualities 1–5
+  and every enchantment variant found in the catalogue, and **Importa preferits de l'API**
+  refreshes them on demand. Favourites sort first in *Preus*. Every item photo shows a **★**
+  overlay at its bottom-right corner, and double-clicking the photo toggles the favourite
+  in *Preus*, *Oportunitats* (Flips and Bulk) and the detail panel, persisted in SQLite.
+- **UI polish**: quality names are Normal / Good / Outstanding / Excellent / Masterpiece,
+  labels read **VENDA INSTANTÀNIA** / **VENDA LENTA**, the listed-sale calculation in
+  `FlipAnalyzer` was fixed, and the misleading **Actualitza ara** button was removed.
+- **Black Market is sell-only**: in-game players cannot buy at the Black Market, even
+  though the feed contains player sell orders (`offer`) there. Added
+  `Locations.CanBuyIn`/`Locations.BlackMarket`; `FlipAnalyzer` never picks it as a buy
+  city, the buy-city filter no longer offers it, stale buy filters and saved routes with it
+  are cleaned up, and *Preus* excludes it from buy prices/timestamps (detail shows `-` in
+  **COMPRA**). It remains available as a sell destination and sell price source.
+
+Verification:
+
+- `dotnet build` for the WPF app and CLI: 0 warnings, 0 errors.
+- Local `market.db` check confirmed Black Market has both `sell_price_min` (1,111 rows)
+  and `buy_price_max` (3,385 rows), and raw orders include `offer` and `request` types;
+  the engine and UI now enforce its sell-only role.
+- User confirmed the redesigned *Preus* detail panel and star placement in the app.
+
 ## 2026-12-17 — Session 5: flips/bulk, per-side ages, cleanup and routes
 
 - **Flips vs bulk split**: `items` now stores `weight` and `stack_size` from ao-bin-dumps

@@ -17,9 +17,9 @@ The UI and logs are in Catalan (the tool is personal); this documentation is in 
 | Tab | What you find |
 |---|---|
 | **Opportunities** | Cross-city buy/sell grid, split into **Flips** and **Bulk** tabs. |
-| **Prices** | One item across all cities, with the four figures and their dates. |
+| **Prices** | All products stored in the local database, one row per product/enchantment/quality with city prices aggregated; click a row for the per-city detail. |
 | **Local sniffer** | Start/stop the client, connect NATS, watch ingest status. |
-| **Settings** | Region, taxes, max investment, max age, minimum ROI, client path, watchlist and automatic database cleanup. |
+| **Settings** | Region, taxes, max investment, max age, minimum ROI, client path, favourites and automatic database cleanup. |
 
 Item icons come from the community render service (`render.albiononline.com`). They are
 downloaded only when a row becomes visible (~10–15 KB each) and cached in
@@ -27,26 +27,67 @@ downloaded only when a row becomes visible (~10–15 KB each) and cached in
 re-download.
 
 The *Oportunitats* tab also has compact persistent selectors for **Compra**, **Venda**,
-**Nivell**, **Encanteri** and **Qualitat**. Choose a route such as
+**Nivell** (`T1`–`T8`), **Encanteri** (`0`–`4`) and **Qualitat** (**Normal**, **Good**,
+**Outstanding**, **Excellent**, **Masterpiece**). Choose a route such as
 `Martlock → Black Market`, optionally choose one tier, enchantment or quality, and press
-**Aplica filtres**. The level and enchantment are read from the item ID; no extra columns
-are needed. The selection is saved in the local SQLite settings and restored next time.
+**Aplica filtres**. The Black Market can only be used as a sell destination (players cannot
+buy there), so it is not offered as a buy city. The level and enchantment are read from the
+item ID; no extra columns are needed. The selection is saved in the local SQLite settings
+and restored next time.
+Quality is still stored as its numeric value `1`–`5` so saved filters and routes stay
+compatible.
 
 At the bottom there is a log: every line says what happened (requests, ingests, errors).
 If something looks wrong, read that first.
+
+### Updating prices and favourites
+
+- Every time the app opens, the **favourites** list is requested from the API first, for
+  all cities, qualities 1–5 and every enchantment variant found in the catalogue
+  (subject to the rate limit described in [Data sources](data-sources.md)).
+- **Importa preferits de l'API** in *Local sniffer* requests the favourites again on
+  demand.
+- There is no "refresh now" button in *Oportunitats*: the opportunity grid is recalculated
+  automatically from the local SQLite database whenever the sniffer or NATS stores new
+  orders, and when filters/settings change.
+- Favourites are configured in *Configuració → Preferits* (one item ID per line) or by
+  double-clicking an item's photo in *Preus* or *Oportunitats*. Favourites are stored in
+  SQLite and appear at the top of the *Preus* list. Every item photo shows a small **★**
+  at its bottom-right corner when the item is a favourite.
+
+### Prices tab (product browser)
+
+*Preus* never calls the API itself. It loads every active price row with stored data from
+the local database, grouped into one row per product + enchantment + quality. Each row shows
+the item icon, item id, name, tier, enchantment, quality (Normal–Masterpiece), the cities
+(for example `Thetford +3`), the buy price range and oldest timestamp, the sell price range
+and oldest timestamp, weight, stack size and source; favourites are listed first. The
+**Filtra** box filters this list locally by name, id, enchantment, quality, city or tier,
+and **Actualitza** reloads the list from the database.
+
+Clicking a row opens a detail panel below the list with that exact product + enchantment +
+quality broken down per city, with each city's buy price and date, sell price and date, and
+source. Double-clicking any item photo (in *Preus* or *Oportunitats*) toggles the item as a
+favourite.
+
+Because the Black Market is sell-only, it never contributes buy prices or buy timestamps in
+*Preus* (its row and per-city detail show `-` in **COMPRA**) and it never appears as a buy
+city or saved-route buy city anywhere; it remains available as a sell destination and as a
+sell price source.
 
 ### Flips and Bulk
 
 The *Oportunitats* tab has two inner tabs:
 
 - **Flips** — expensive items and non-stackable gear (few units; margin per unit matters).
-  Columns show net per unit, ROI, listed net and the item's unit weight. Sorted by profit
-  per unit.
+  Columns show net per unit, **VENDA INSTANTÀNIA** (instant-sale ROI), **NET LENT** and
+  **VENDA LENTA** (slow/listed sale profit and ROI) and the item's unit weight. Sorted by
+  profit per unit.
 - **Bulk** — stackable items with a unit buy price of at most 10,000 silver (cheap raw
   materials, consumables…). These only pay off in large stacks and are heavy to haul, so
   the grid adds **PILA** (stack size), **PES/PILA** (weight of a full stack), **NET/PILA**
-  and **NET LIST/PILA** (profit of a full stack, instant and listed). Sorted by profit per
-  stack.
+  and **NET LENT/PILA** (profit of a full stack, instant and slow sale). Sorted by profit
+  per stack.
 
 Both tabs share the same filters above them; the tab headers show how many opportunities
 each list has.
@@ -84,19 +125,30 @@ shrink `market.db`; the item catalogue and all settings are kept.
 ## Reading an opportunity
 
 ```
-ITEM      BUY AT        PAY      SELL AT         INSTANT    NET      ROI   NET LIST   ROI L   AGE
-T8_BAG    Thetford      240,000  Black Market    293,016    41,295   17.2% 87,240     36.4%   6h
+ITEM      BUY AT        PAY      SELL AT         INSTANT    NET      VENDA INST.   NET LENT   VENDA LENTA   AGE
+T8_BAG    Thetford      240,000  Black Market    293,016    41,295   17.2%         87,240     36.4%         6h
 ```
 
 - **BUY AT / PAY**: the city where you buy and the price (`sell_price_min`).
 - **SELL AT**: the city where you sell.
 - **INSTANT**: the price you get immediately (`buy_price_max`).
-- **NET**: profit after taxes when selling instantly.
-- **NET LIST**: profit if you place your own sell order (may take a while to sell).
+- **NET**: profit after market tax when selling instantly.
+- **VENDA INSTANTÀNIA**: return on investment of the instant sale (`NET / PAY`, in %).
+- **NET LENT**: profit if you place your own sell order just below the cheapest existing
+  sell order in that city; this includes the sell-order setup fee and may take a while to
+  fill.
+- **VENDA LENTA**: return on investment of the slow/listed sale
+  (`NET LENT / PAY`, in %).
 - **EDAT C/V**: age of the buy price and of the sell price, in that order (`5h / 10h`).
 
-If `NET` is negative but `NET LIST` is positive, the opportunity is **not immediate**: you
-need a buyer to show up.
+**Incloure vendes lentes** controls whether rows that only reach the minimum ROI through
+a slow/listed sale are shown. When unchecked, only opportunities that are profitable (and
+above the minimum ROI) through an immediate sale remain; the slow-sale columns are still
+calculated for those rows because the numbers come from the same price snapshot.
+
+If `NET` is negative but `NET LENT` is positive, the opportunity is **not immediate**: you
+need a buyer to show up. A slow sale means undercutting the cheapest existing sell order in
+the destination city.
 
 ### Age filters
 
@@ -126,7 +178,7 @@ other filters.
 
 The app also runs a slow background catalogue exploration: every 11 minutes it asks the
 API for the next 100 catalogue items and stores their prices. This is independent of the
-watchlist and continues from its saved position after restarting the app.
+favourites list and continues from its saved position after restarting the app.
 
 
 ## Configure taxes correctly
@@ -143,7 +195,7 @@ Wrong values mean wrong margins. They change with patches: review them.
 | **Max age** | Drops stale prices (default 48 h). Lower it for safety. |
 | **Minimum ROI** | Hides irrelevant margin noise. |
 | **Max investment** | Avoids proposing purchases you cannot afford. |
-| **Listed only** | Also shows sales that require waiting. |
+| **Incloure vendes lentes** | Also shows sales that require waiting. |
 
 ## CLI (quick checks)
 

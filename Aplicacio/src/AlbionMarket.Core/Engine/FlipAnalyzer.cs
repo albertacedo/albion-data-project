@@ -30,13 +30,15 @@ public static class FlipAnalyzer
 
         foreach (var group in prices.GroupBy(p => (p.ItemId, p.Quality)))
         {
-            var rows = group
-                .Where(p => !options.ExcludedBuyCities.Contains(p.City))
-                .ToList();
+            // The Black Market is a sell-only destination: players cannot buy
+            // there, so it must never be picked as the buy city.
+            var rows = group.ToList();
             if (rows.Count < 2) continue;
 
             var buys = rows
-                .Where(p => p.SellPriceMin > 0 && AgeHours(p.SellPriceMinDate, now) <= maxBuyAge)
+                .Where(p => !options.ExcludedBuyCities.Contains(p.City) &&
+                            Locations.CanBuyIn(p.City) &&
+                            p.SellPriceMin > 0 && AgeHours(p.SellPriceMinDate, now) <= maxBuyAge)
                 .ToList();
             var sells = rows
                 .Where(p => p.BuyPriceMax > 0 && AgeHours(p.BuyPriceMaxDate, now) <= maxSellAge)
@@ -52,11 +54,11 @@ public static class FlipAnalyzer
                 .MaxBy(p => p.BuyPriceMax);
             if (instant is null) continue;
 
-            // Listed: undercut the cheapest sell order in that other city.
+            // Listed: undercut the cheapest sell order in the same sell city.
             var listed = rows
-                .Where(p => !SameCity(p.City, buy.City) && p.SellPriceMin > 0 &&
+                .Where(p => SameCity(p.City, instant.City) && p.SellPriceMin > 0 &&
                             AgeHours(p.SellPriceMinDate, now) <= maxSellAge)
-                .MaxBy(p => p.SellPriceMin);
+                .MinBy(p => p.SellPriceMin);
 
             var instantNet = NetAfterTaxes(instant.BuyPriceMax, buy.SellPriceMin, options.TaxRate, 0);
             var instantRoi = Roi(instantNet, buy.SellPriceMin);

@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using AlbionMarket.Core;
 using AlbionMarket.Core.Engine;
@@ -20,6 +21,11 @@ public partial class MainWindow : Window
     private bool _loadingRoutes;
     private List<Flip> _allFlips = new();
     private List<SavedRoute> _routes = new();
+    private List<PriceItemRow> _allProducts = new();
+    private Dictionary<string, List<ProductPriceRow>> _productDetails = new(StringComparer.OrdinalIgnoreCase);
+    private string? _detailBaseId;
+    private string? _detailKey;
+    private bool _loadingProducts;
 
     public MainWindow()
     {
@@ -47,17 +53,16 @@ public partial class MainWindow : Window
         AppendLog($"Catàleg: {_vm.ItemNames.Count} items · preus en caché: {await _svc.Db.CountPricesAsync()}");
         await RefreshApiItemsCountAsync();
 
-        // First run or stale cache: pull the watchlist straight away.
-        if (await _svc.Db.CountPricesAsync() < 50)
+        // On every app open, refresh the favourites first: all cities,
+        // qualities and enchantment variants. They appear at the top of Preus.
+        if (_svc.Favorites.Count > 0)
         {
-            AppendLog("Primera càrrega: consultant l'API...");
-            await _svc.RefreshWatchlistAsync();
+            AppendLog($"En obrir l'app: consultant {_svc.Favorites.Count} preferits a l'API...");
+            await _svc.RefreshFavoritesAsync();
         }
-        else
-        {
-            await _svc.RecomputeFlipsAsync();
-        }
+        await _svc.RecomputeFlipsAsync();
 
+        await LoadProductsAsync();
         RefreshState();
 
         // Default behaviour: the app is the only UI, so the sniffer and the
@@ -93,7 +98,7 @@ public partial class MainWindow : Window
         AlsoPublicCheck.IsChecked = _svc.AlsoUploadToPublicProject;
         AutoStartCheck.IsChecked = _svc.AutoStart;
         SelectCleanupOption(_svc.CleanupDays);
-        WatchlistBox.Text = string.Join(Environment.NewLine, _svc.Watchlist);
+        FavoritesBox.Text = string.Join(Environment.NewLine, _svc.Favorites);
         PortText.Text = _svc.IngestPort.ToString();
     }
 
@@ -131,9 +136,135 @@ public partial class MainWindow : Window
         if (e.Row.DataContext is FlipRow row) row.LoadIcon();
     }
 
-    private void PricesGrid_LoadingRow(object? sender, DataGridRowEventArgs e)
+    private void ProductsGrid_LoadingRow(object? sender, DataGridRowEventArgs e)
     {
-        if (e.Row.DataContext is PriceRow row) row.LoadIcon();
+        if (e.Row.DataContext is PriceItemRow row) row.LoadIcon();
+    }
+
+    private void ProductPhoto_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount >= 2 && sender is FrameworkElement { DataContext: PriceItemRow row })
+        {
+            e.Handled = true;
+            ToggleFavorite(row.BaseItemId);
+        }
+        // Single click is left unhandled so the row is selected and the
+        // detail panel opens below the list.
+    }
+
+    private void FlipPhoto_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount >= 2 && sender is FrameworkElement { DataContext: FlipRow row })
+        {
+            e.Handled = true;
+            ToggleFavorite(BaseItemId(row.ItemId));
+        }
+    }
+
+    private void DetailPhoto_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount >= 2 && _detailBaseId is not null)
+        {
+            e.Handled = true;
+            ToggleFavorite(_detailBaseId);
+        }
+    }
+
+    private bool IsFavoriteBase(string itemId)
+    {
+        var baseId = BaseItemId(itemId);
+        return _svc?.Favorites.Any(f =>
+            string.Equals(BaseItemId(f), baseId, StringComparison.OrdinalIgnoreCase)) == true;
+    }
+
+    private void ToggleFavorite(string baseId)
+    {
+        if (_svc is null) return;
+
+        var existing = _svc.Favorites.FirstOrDefault(f =>
+            string.Equals(BaseItemId(f), baseId, StringComparison.OrdinalIgnoreCase));
+        bool nowFavorite;
+        if (existing is not null)
+        {
+            _svc.Favorites.Remove(existing);
+            nowFavorite = false;
+            AppendLog($"Preferits: tret {baseId}.");
+        }
+        else
+        {
+            _svc.Favorites.Add(baseId);
+            nowFavorite = true;
+            AppendLog($"Preferits: afegit {baseId}.");
+        }
+        _svc.SaveSettings();
+
+        foreach (var row in _allProducts.Where(r =>
+                     string.Equals(r.BaseItemId, baseId, StringComparison.OrdinalIgnoreCase)))
+            row.IsFavorite = nowFavorite;
+        foreach (var row in _vm.Products.Where(r =>
+                     string.Equals(r.BaseItemId, baseId, StringComparison.OrdinalIgnoreCase)))
+            row.IsFavorite = nowFavorite;
+        foreach (var row in _vm.Flips.Concat(_vm.BulkFlips).Where(r =>
+                     string.Equals(BaseItemId(r.ItemId), baseId, StringComparison.OrdinalIgnoreCase)))
+            row.IsFavorite = nowFavorite;
+
+        FavoritesBox.Text = string.Join(Environment.NewLine, _svc.Favorites);
+        ApplyProductFilter();
+        RefreshDetailStar();
+        RefreshState();
+    }
+
+    private void ProductsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ProductsGrid.SelectedItem is PriceItemRow row) ShowProductDetail(row);
+    }
+
+    private void ShowProductDetail(PriceItemRow row)
+    {
+        if (ProductDetailPanel is null) return;
+        _detailBaseId = row.BaseItemId;
+        _detailKey = row.GroupKey;
+
+        var details = _productDetails.TryGetValue(row.GroupKey, out var found)
+            ? found
+            : new List<ProductPriceRow>();
+        var cityCount = details
+            .Select(d => d.City)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+
+        DetailTitle.Text = string.IsNullOrWhiteSpace(row.Name)
+            ? row.ItemId
+            : $"{row.Name} ({row.ItemId})";
+        DetailSubtitle.Text =
+            $"Nivell {row.TierText} · Encanteri {row.EnchantmentText} · Qualitat {row.QualityName} · " +
+            $"Pes {row.WeightText} · Pila {row.StackText} · {cityCount} ciutats";
+        DetailIcon.Source = null;
+        ItemIcons.LoadAsync(row.BaseItemId, row.Quality, image => DetailIcon.Source = image);
+        DetailStar.Visibility = row.IsFavorite ? Visibility.Visible : Visibility.Collapsed;
+        ProductDetailGrid.ItemsSource = details;
+        ProductDetailPanel.Visibility = Visibility.Visible;
+    }
+
+    private void RefreshDetailStar()
+    {
+        if (_detailBaseId is null || ProductDetailPanel.Visibility != Visibility.Visible) return;
+        var favorite = _allProducts.Any(r =>
+            string.Equals(r.BaseItemId, _detailBaseId, StringComparison.OrdinalIgnoreCase) && r.IsFavorite);
+        DetailStar.Visibility = favorite ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void CloseProductDetail_Click(object sender, RoutedEventArgs e) => CloseProductDetail();
+
+    private void CloseProductDetail()
+    {
+        if (ProductDetailPanel is null) return;
+        ProductDetailPanel.Visibility = Visibility.Collapsed;
+        ProductDetailGrid.ItemsSource = null;
+        DetailStar.Visibility = Visibility.Collapsed;
+        _detailBaseId = null;
+        _detailKey = null;
+        ProductsGrid.SelectedItem = null;
     }
 
     private void OnFlipsChanged(List<Flip> flips)
@@ -167,9 +298,19 @@ public partial class MainWindow : Window
         var flips = filtered.Where(f => !f.IsBulk).ToList();
         var bulk = filtered.Where(f => f.IsBulk).ToList();
         _vm.Flips.Clear();
-        foreach (var flip in flips) _vm.Flips.Add(_vm.ToRow(flip));
+        foreach (var flip in flips)
+        {
+            var row = _vm.ToRow(flip);
+            row.IsFavorite = IsFavoriteBase(flip.ItemId);
+            _vm.Flips.Add(row);
+        }
         _vm.BulkFlips.Clear();
-        foreach (var flip in bulk) _vm.BulkFlips.Add(_vm.ToRow(flip));
+        foreach (var flip in bulk)
+        {
+            var row = _vm.ToRow(flip);
+            row.IsFavorite = IsFavoriteBase(flip.ItemId);
+            _vm.BulkFlips.Add(row);
+        }
         FlipsTab.Header = $"Flips ({flips.Count})";
         BulkTab.Header = $"Bulk ({bulk.Count})";
         FlipsCountText.Text = $"{filtered.Count} de {_allFlips.Count} oportunitats";
@@ -189,7 +330,17 @@ public partial class MainWindow : Window
     {
         if (_svc is null) return;
 
-        SetFilterSelection(BuyCityFilterCombo, _svc.Db.GetSetting("filterBuyCity"));
+        // Drop Black Market from any previously saved buy filter.
+        var savedBuy = _svc.Db.GetSetting("filterBuyCity") ?? "";
+        var buyValues = savedBuy
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(Locations.CanBuyIn)
+            .ToList();
+        var cleanedBuy = string.Join(",", buyValues);
+        if (!string.Equals(savedBuy, cleanedBuy, StringComparison.Ordinal))
+            _svc.Db.SetSetting("filterBuyCity", cleanedBuy);
+
+        SetFilterSelection(BuyCityFilterCombo, cleanedBuy);
         SetFilterSelection(SellCityFilterCombo, _svc.Db.GetSetting("filterSellCity"));
         SetFilterSelection(TierFilterCombo, _svc.Db.GetSetting("filterTier"));
         SetFilterSelection(EnchantmentFilterCombo, _svc.Db.GetSetting("filterEnchantment"));
@@ -206,7 +357,11 @@ public partial class MainWindow : Window
     {
         if (_svc is null) return;
 
-        _routes = await _svc.Db.GetRoutesAsync();
+        var allRoutes = await _svc.Db.GetRoutesAsync();
+        var invalidRoutes = allRoutes.Where(r => !Locations.CanBuyIn(r.BuyCities)).ToList();
+        foreach (var route in invalidRoutes)
+            await _svc.Db.DeleteRouteAsync(route.Name);
+        _routes = allRoutes.Except(invalidRoutes).ToList();
         var names = new List<string> { NoRoute };
         names.AddRange(_routes.Select(r => r.Name));
 
@@ -267,6 +422,11 @@ public partial class MainWindow : Window
 
         var buy = buyCities.First();
         var sell = sellCities.First();
+        if (!Locations.CanBuyIn(buy))
+        {
+            AppendLog("El Black Market no es pot fer servir com a ciutat de compra.");
+            return;
+        }
         var name = RouteNameBox.Text.Trim();
         if (name.Length == 0) name = $"{buy} → {sell}";
 
@@ -382,34 +542,241 @@ public partial class MainWindow : Window
 
     // --------------------------------------------------------------- actions
 
-    private async void Refresh_Click(object sender, RoutedEventArgs e)
+    private async void ImportApi_Click(object sender, RoutedEventArgs e)
     {
         if (_svc is null || _busy) return;
         _busy = true;
         try
         {
             ApplyFilters(showLog: false);
-            await _svc.RefreshWatchlistAsync();
+            await _svc.RefreshFavoritesAsync();
+            await LoadProductsAsync();
         }
         finally { _busy = false; }
     }
 
-    private async void Search_Click(object sender, RoutedEventArgs e)
+    private void MainTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_svc is null) return;
-
-        var id = ItemSearchBox.Text.Trim();
-        if (id.Length == 0) return;
-
-        StatusText.Text = $"Consultant {id}...";
-        var prices = await _svc.QueryItemAsync(id);
-
-        _vm.Prices.Clear();
-        foreach (var p in prices.OrderBy(p => p.City)) _vm.Prices.Add(_vm.ToRow(p));
-
-        AppendLog($"Consulta {id}: {prices.Count} files.");
-        RefreshState();
+        // SelectionChanged bubbles from inner controls (the DataGrid in Preus,
+        // the inner Oportunitats tabs, ComboBoxes…). Only react when a tab
+        // actually changed; otherwise clicking a price row would reload the
+        // list and close the detail panel immediately.
+        var tabChanged = e.AddedItems.OfType<TabItem>().Any() || e.RemovedItems.OfType<TabItem>().Any();
+        if (!tabChanged) return;
+        if (ReferenceEquals(MainTabs.SelectedItem, PricesTab) && _svc is not null && !_loadingProducts)
+            _ = LoadProductsAsync();
     }
+
+    private void ProductFilter_TextChanged(object sender, TextChangedEventArgs e) => ApplyProductFilter();
+
+    private async void ReloadProducts_Click(object sender, RoutedEventArgs e) => await LoadProductsAsync();
+
+    private async Task LoadProductsAsync()
+    {
+        if (_svc is null || _loadingProducts) return;
+        _loadingProducts = true;
+        try
+        {
+            if (_vm.ItemNames.Count == 0)
+                _vm.ItemNames = await _svc.Db.GetItemNamesAsync();
+            var prices = await _svc.Db.GetPricesAsync(onlyActive: true);
+            var built = BuildProducts(prices, _vm.ItemNames, _svc.Favorites);
+            _allProducts = built.Rows;
+            _productDetails = built.Details;
+            CloseProductDetail();
+            ApplyProductFilter();
+            AppendLog($"Preus carregats de la BD: {_allProducts.Count} variants " +
+                      $"({_allProducts.Select(r => r.BaseItemId).Distinct(StringComparer.OrdinalIgnoreCase).Count()} productes).");
+        }
+        catch (Exception ex) { AppendLog($"Error carregant preus: {ex.Message}"); }
+        finally { _loadingProducts = false; }
+    }
+
+    private void ApplyProductFilter()
+    {
+        var query = ProductFilterBox.Text.Trim();
+        var filtered = (query.Length == 0
+                ? _allProducts
+                : _allProducts.Where(p =>
+                    p.ItemId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    p.BaseItemId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    p.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    p.EnchantmentText.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    p.QualityName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    p.CitiesSearch.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    p.TierText.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    p.Source.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList())
+            .OrderByDescending(p => p.IsFavorite)
+            .ThenBy(p => p.BaseItemId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(p => p.Enchantment)
+            .ThenBy(p => p.Quality)
+            .ThenBy(p => p.ItemId, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        _vm.Products.Clear();
+        foreach (var product in filtered) _vm.Products.Add(product);
+        var productCount = filtered
+            .Select(p => p.BaseItemId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+        ProductsCountText.Text = $"{filtered.Count} variants · {productCount} productes";
+
+        if (_detailKey is not null && !filtered.Any(p =>
+                string.Equals(p.GroupKey, _detailKey, StringComparison.OrdinalIgnoreCase)))
+            CloseProductDetail();
+        else
+            RefreshDetailStar();
+    }
+
+    private static (List<PriceItemRow> Rows, Dictionary<string, List<ProductPriceRow>> Details) BuildProducts(
+        List<MarketPrice> prices, Dictionary<string, string> names, IEnumerable<string> favorites)
+    {
+        var rows = new List<PriceItemRow>();
+        var details = new Dictionary<string, List<ProductPriceRow>>(StringComparer.OrdinalIgnoreCase);
+        var favoriteIds = new HashSet<string>(
+            favorites.Select(BaseItemId), StringComparer.OrdinalIgnoreCase);
+
+        // One row per product + enchantment + quality; all cities are aggregated
+        // into that row (price range and oldest timestamp). The per-city rows are
+        // kept in Details and shown when the row is clicked.
+        foreach (var group in prices.GroupBy(p =>
+                     (Base: BaseItemId(p.ItemId), Enchantment: ItemEnchantment(p.ItemId), p.Quality)))
+        {
+            var variants = group.ToList();
+            var baseId = group.Key.Base;
+            var enchantment = group.Key.Enchantment;
+            var quality = group.Key.Quality;
+            var fullId = variants[0].ItemId;
+            var name = names.TryGetValue(fullId, out var found)
+                ? found
+                : names.TryGetValue(baseId, out found) ? found : "";
+
+            // Black Market is sell-only: it never contributes a buy price or a
+            // buy timestamp, only sell prices (what the Black Market pays you).
+            var buyVariants = variants
+                .Where(p => p.HasSell && Locations.CanBuyIn(p.City))
+                .ToList();
+            var buyPrices = buyVariants.Select(p => p.SellPriceMin).ToList();
+            var sellPrices = variants.Where(p => p.HasBuy).Select(p => p.BuyPriceMax).ToList();
+            var buyDate = OldestDate(buyVariants.Select(p => p.SellPriceMinDate));
+            var sellDate = OldestDate(variants.Where(p => p.HasBuy).Select(p => p.BuyPriceMaxDate));
+
+            var cities = variants
+                .Select(p => p.City)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(CityOrder)
+                .ToList();
+            var citiesText = cities.Count switch
+            {
+                0 => "-",
+                1 => cities[0],
+                _ => $"{cities[0]} +{cities.Count - 1}"
+            };
+
+            var weight = variants.Max(p => p.WeightPerUnit);
+            var stack = Math.Max(1, variants.Max(p => p.StackSize));
+            var detailKey = $"{baseId}|{enchantment}|{quality}";
+
+            rows.Add(new PriceItemRow
+            {
+                ItemId = fullId,
+                BaseItemId = baseId,
+                Name = name,
+                Tier = ParseTier(baseId),
+                Enchantment = enchantment,
+                Quality = quality,
+                GroupKey = detailKey,
+                CitiesText = citiesText,
+                CitiesSearch = string.Join(", ", cities),
+                BuyPriceText = PriceRange(buyPrices),
+                BuyDateText = FmtDate(buyDate),
+                SellPriceText = PriceRange(sellPrices),
+                SellDateText = FmtDate(sellDate),
+                WeightText = weight > 0 ? $"{weight:0.##} kg" : "-",
+                StackText = stack > 1 ? stack.ToString("N0") : "-",
+                Source = CombineSources(variants),
+                IsFavorite = favoriteIds.Contains(baseId)
+            });
+
+            details[detailKey] = variants
+                .OrderBy(p => CityOrder(p.City))
+                .Select(p => new ProductPriceRow
+                {
+                    EnchantmentText = enchantment.ToString(CultureInfo.InvariantCulture),
+                    Quality = quality,
+                    City = p.City,
+                    BuyPriceText = p.HasSell && Locations.CanBuyIn(p.City)
+                        ? p.SellPriceMin.ToString("N0", CultureInfo.CurrentCulture)
+                        : "-",
+                    BuyDateText = p.HasSell && Locations.CanBuyIn(p.City)
+                        ? FmtDate(p.SellPriceMinDate)
+                        : "-",
+                    SellPriceText = p.HasBuy ? p.BuyPriceMax.ToString("N0", CultureInfo.CurrentCulture) : "-",
+                    SellDateText = FmtDate(p.BuyPriceMaxDate),
+                    Source = p.Source
+                })
+                .ToList();
+        }
+
+        return (rows, details);
+    }
+
+    private static DateTime OldestDate(IEnumerable<DateTime> dates)
+    {
+        DateTime? oldest = null;
+        foreach (var date in dates)
+        {
+            if (date == DateTime.MinValue) continue;
+            if (oldest is null || date < oldest) oldest = date;
+        }
+        return oldest ?? DateTime.MinValue;
+    }
+
+    private static string PriceRange(List<int> prices)
+    {
+        if (prices.Count == 0) return "-";
+        var min = prices.Min();
+        var max = prices.Max();
+        return min == max
+            ? min.ToString("N0", CultureInfo.CurrentCulture)
+            : $"{min.ToString("N0", CultureInfo.CurrentCulture)}–{max.ToString("N0", CultureInfo.CurrentCulture)}";
+    }
+
+    private static string CombineSources(List<MarketPrice> variants)
+    {
+        var sources = variants
+            .Select(p => p.Source)
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (sources.Count == 0) return "";
+        if (sources.Count == 1) return sources[0];
+        return sources.Contains("api", StringComparer.OrdinalIgnoreCase) &&
+               sources.Contains("sniffer", StringComparer.OrdinalIgnoreCase)
+            ? "mixed"
+            : string.Join("/", sources);
+    }
+
+    private static string BaseItemId(string itemId)
+    {
+        var at = itemId.IndexOf('@');
+        return at > 0 ? itemId[..at] : itemId;
+    }
+
+    private static int ParseTier(string itemId) =>
+        itemId.Length > 1 && (itemId[0] == 'T' || itemId[0] == 't') && char.IsDigit(itemId[1])
+            ? itemId[1] - '0'
+            : 0;
+
+    private static int CityOrder(string city)
+    {
+        var i = Array.FindIndex(Locations.MainCities,
+            c => string.Equals(c, city, StringComparison.OrdinalIgnoreCase));
+        return i >= 0 ? i : int.MaxValue;
+    }
+
+    private static string FmtDate(DateTime dt) =>
+        dt == DateTime.MinValue ? "-" : dt.ToLocalTime().ToString("dd/MM HH:mm");
 
     private void Client_Click(object sender, RoutedEventArgs e)
     {
@@ -427,7 +794,7 @@ public partial class MainWindow : Window
         RefreshState();
     }
 
-    private void Save_Click(object sender, RoutedEventArgs e)
+    private async void Save_Click(object sender, RoutedEventArgs e)
     {
         if (_svc is null) return;
 
@@ -440,8 +807,8 @@ public partial class MainWindow : Window
         _svc.AutoStart = AutoStartCheck.IsChecked == true;
         _svc.CleanupDays = SelectedCleanupDays();
 
-        _svc.Watchlist.Clear();
-        _svc.Watchlist.AddRange(WatchlistBox.Text
+        _svc.Favorites.Clear();
+        _svc.Favorites.AddRange(FavoritesBox.Text
             .Split(new[] { '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase));
 
@@ -450,6 +817,7 @@ public partial class MainWindow : Window
         RegionLabel.Text = _svc.Region.ToString();
         AppendLog("Configuració desada.");
         RefreshState();
+        await LoadProductsAsync();
         if (_svc.CleanupDays > 0) _ = _svc.CleanupIfDueAsync();
     }
 
@@ -459,6 +827,7 @@ public partial class MainWindow : Window
         var n = await ItemCatalog.SyncAsync(_svc.Db, AppendLog);
         _vm.ItemNames = await _svc.Db.GetItemNamesAsync();
         await _svc.RecomputeFlipsAsync();
+        await LoadProductsAsync();
         AppendLog($"Catàleg sincronitzat ({n} items).");
     }
 

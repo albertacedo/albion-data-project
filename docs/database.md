@@ -70,8 +70,9 @@ Saving an existing name overwrites the route.
 
 Text key/value. Keys: `region`, `tax`, `setup`, `maxAge`, `maxBuyAge`, `maxSellAge`,
 `minRoi`, `maxInvestment`, `includeListed`, `clientPath`, `alsoPublic`, `autoStart`,
-`cleanupDays`, `lastCleanupUtc`, `itemMetaSynced`, `watchlist` and the opportunity filter
-settings. `maxBuyAge` / `maxSellAge` are `0` when no extra per-side limit is set.
+`cleanupDays`, `lastCleanupUtc`, `itemMetaSynced`, `favorites` and the opportunity filter
+settings. An older `watchlist` setting is migrated to `favorites` automatically.
+`maxBuyAge` / `maxSellAge` are `0` when no extra per-side limit is set.
 
 ### Cleanup
 

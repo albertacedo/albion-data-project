@@ -92,11 +92,18 @@ public static class Locations
         ["3003"] = "Black Market"
     };
 
+    /// <summary>The Black Market only buys items from players; players cannot buy there.</summary>
+    public const string BlackMarket = "Black Market";
+
     public static readonly string[] MainCities =
     {
         "Bridgewatch", "Caerleon", "Fort Sterling", "Lymhurst",
-        "Martlock", "Thetford", "Brecilien", "Black Market"
+        "Martlock", "Thetford", "Brecilien", BlackMarket
     };
+
+    /// <summary>True when players can buy items in the given city (Black Market is sell-only).</summary>
+    public static bool CanBuyIn(string? city) =>
+        !string.Equals(city?.Trim(), BlackMarket, StringComparison.OrdinalIgnoreCase);
 
     public static string Name(string locationIdOrName) =>
         ById.TryGetValue(locationIdOrName, out var name) ? name : locationIdOrName;

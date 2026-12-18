@@ -39,9 +39,10 @@ That is: **one request per 10-minute window** at that moment, far stricter than 
     Every extra `fetch` can cost 10 minutes of blocking. For interactivity the sniffer and
     NATS already do the job.
 
-The app's **watchlist refresh** and **catalogue explorer** are separate. The former
-updates the configured watchlist immediately; the latter starts in the background and
-walks the complete item catalogue in 100-item batches every 11 minutes. With 11,132
+The app's **favourites refresh** and **catalogue explorer** are separate. The former
+updates the configured favourites on app start (all cities, qualities and enchantment
+variants); the latter starts in the background and walks the complete item catalogue in
+100-item batches every 11 minutes. With 11,132
 catalogue entries, one complete pass takes about 18 hours 40 minutes at the observed
 Europe limit. The cursor survives restarts.
 
@@ -106,6 +107,9 @@ Aggregates are only computed for the **8 known cities**:
 
 Thetford, Fort Sterling, Lymhurst, Bridgewatch, Martlock, Caerleon, Black Market,
 Brecilien.
+
+The Black Market is a sell-only destination: players cannot buy there, so it never appears
+as a buy city in opportunities (it is still available as a sell city).
 
 Hideouts and other locations are stored in `orders` but never enter the opportunity
 calculation (they are not comparable markets).

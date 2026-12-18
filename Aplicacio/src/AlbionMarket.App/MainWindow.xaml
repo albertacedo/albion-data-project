@@ -32,7 +32,8 @@
             </Grid>
         </Border>
 
-        <TabControl Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="8,8">
+        <TabControl Grid.Row="1" x:Name="MainTabs" Background="Transparent" BorderThickness="0" Padding="8,8"
+                    SelectionChanged="MainTabs_SelectionChanged">
 
             <!-- ============================ OPORTUNITATS ============================ -->
             <TabItem Header="Oportunitats">
@@ -45,8 +46,7 @@
                     </Grid.RowDefinitions>
 
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                        <Button Content="Actualitza ara" Click="Refresh_Click" Background="#24406B"/>
-                        <TextBlock Text="ROI mínim" VerticalAlignment="Center" Margin="18,0,6,0" Foreground="{StaticResource MutedBrush}"/>
+                        <TextBlock Text="ROI mínim" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource MutedBrush}"/>
                         <TextBox x:Name="MinRoiBox" Width="55" Text="10"/>
                         <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,14,0" Foreground="{StaticResource MutedBrush}"/>
                         <TextBlock Text="Antiguitat màx." VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource MutedBrush}"/>
@@ -60,7 +60,7 @@
                                    ToolTip="Límit opcional només per al preu de venda. Buit = sense límit addicional."/>
                         <TextBox x:Name="MaxSellAgeBox" Width="45" ToolTip="Límit opcional només per al preu de venda. Buit = sense límit addicional."/>
                         <TextBlock Text="h" VerticalAlignment="Center" Margin="4,0,14,0" Foreground="{StaticResource MutedBrush}"/>
-                        <CheckBox x:Name="ListedCheck" Content="Incloure vendes listades" IsChecked="True"
+                        <CheckBox x:Name="ListedCheck" Content="Incloure vendes lentes" IsChecked="True"
                                   Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" Margin="0,0,14,0"/>
                         <TextBlock x:Name="FlipsCountText" Text="" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
                     </StackPanel>
@@ -89,7 +89,7 @@
                                 <ColumnDefinition Width="Auto"/><ColumnDefinition Width="190"/>
                                 <ColumnDefinition Width="Auto"/><ColumnDefinition Width="115"/>
                                 <ColumnDefinition Width="Auto"/><ColumnDefinition Width="105"/>
-                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="95"/>
+                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="130"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Compra" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -98,7 +98,7 @@
                                 <local:FilterOption Label="Bridgewatch" Value="Bridgewatch"/><local:FilterOption Label="Caerleon" Value="Caerleon"/>
                                 <local:FilterOption Label="Fort Sterling" Value="Fort Sterling"/><local:FilterOption Label="Lymhurst" Value="Lymhurst"/>
                                 <local:FilterOption Label="Martlock" Value="Martlock"/><local:FilterOption Label="Thetford" Value="Thetford"/>
-                                <local:FilterOption Label="Brecilien" Value="Brecilien"/><local:FilterOption Label="Black Market" Value="Black Market"/>
+                                <local:FilterOption Label="Brecilien" Value="Brecilien"/>
                             </local:MultiSelectComboBox>
                             <TextBlock Text="Venda" Grid.Column="2" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <local:MultiSelectComboBox x:Name="SellCityFilterCombo" Grid.Column="3" Width="170" Margin="0,0,8,0">
@@ -110,9 +110,11 @@
                             </local:MultiSelectComboBox>
                             <TextBlock Text="Nivell" Grid.Column="4" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <local:MultiSelectComboBox x:Name="TierFilterCombo" Grid.Column="5" Width="95" Margin="0,0,8,0">
-                                <local:FilterOption Label="Tots" Value="" IsChecked="True"/><local:FilterOption Label="T4" Value="T4"/>
-                                <local:FilterOption Label="T5" Value="T5"/><local:FilterOption Label="T6" Value="T6"/>
-                                <local:FilterOption Label="T7" Value="T7"/><local:FilterOption Label="T8" Value="T8"/>
+                                <local:FilterOption Label="Tots" Value="" IsChecked="True"/><local:FilterOption Label="T1" Value="T1"/>
+                                <local:FilterOption Label="T2" Value="T2"/><local:FilterOption Label="T3" Value="T3"/>
+                                <local:FilterOption Label="T4" Value="T4"/><local:FilterOption Label="T5" Value="T5"/>
+                                <local:FilterOption Label="T6" Value="T6"/><local:FilterOption Label="T7" Value="T7"/>
+                                <local:FilterOption Label="T8" Value="T8"/>
                             </local:MultiSelectComboBox>
                             <TextBlock Text="Encanteri" Grid.Column="6" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <local:MultiSelectComboBox x:Name="EnchantmentFilterCombo" Grid.Column="7" Width="95" Margin="0,0,8,0">
@@ -121,10 +123,10 @@
                                 <local:FilterOption Label="3" Value="3"/><local:FilterOption Label="4" Value="4"/>
                             </local:MultiSelectComboBox>
                             <TextBlock Text="Qualitat" Grid.Column="8" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <local:MultiSelectComboBox x:Name="QualityFilterCombo" Grid.Column="9" Width="75" Margin="0,0,8,0">
-                                <local:FilterOption Label="Totes" Value="" IsChecked="True"/><local:FilterOption Label="1" Value="1"/>
-                                <local:FilterOption Label="2" Value="2"/><local:FilterOption Label="3" Value="3"/>
-                                <local:FilterOption Label="4" Value="4"/><local:FilterOption Label="5" Value="5"/>
+                            <local:MultiSelectComboBox x:Name="QualityFilterCombo" Grid.Column="9" Width="130" Margin="0,0,8,0">
+                                <local:FilterOption Label="Totes" Value="" IsChecked="True"/><local:FilterOption Label="Normal" Value="1"/>
+                                <local:FilterOption Label="Good" Value="2"/><local:FilterOption Label="Outstanding" Value="3"/>
+                                <local:FilterOption Label="Excellent" Value="4"/><local:FilterOption Label="Masterpiece" Value="5"/>
                             </local:MultiSelectComboBox>
                             <Button Content="Aplica filtres" Grid.Column="10" Click="ApplyOpportunityFilters_Click" Background="#24406B" Padding="10,3"/>
                         </Grid>
@@ -140,15 +142,24 @@
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Image Source="{Binding Icon}" Width="60" Height="60"
-                                                           Margin="0,0,6,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                    <Grid Width="60" Height="60" Margin="0,0,6,0">
+                                                        <Image Source="{Binding Icon}" Width="60" Height="60" Cursor="Hand"
+                                                               ToolTip="Doble clic per afegir o treure de preferits"
+                                                               PreviewMouseLeftButtonDown="FlipPhoto_MouseLeftButtonDown"
+                                                               RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        <Border Background="#CC000000" CornerRadius="6" Padding="2,0"
+                                                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="1"
+                                                                Visibility="{Binding StarVisibility}">
+                                                            <TextBlock Text="★" FontSize="11" Foreground="#FFD54A"/>
+                                                        </Border>
+                                                    </Grid>
                                                     <TextBlock Text="{Binding ItemId}" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
                                     <DataGridTextColumn Header="NOM" Binding="{Binding Name}" Width="*"/>
-                                    <DataGridTextColumn Header="Q" Binding="{Binding Quality}" Width="35"/>
+                                    <DataGridTextColumn Header="QUALITAT" Binding="{Binding QualityName}" Width="90"/>
                                     <DataGridTextColumn Header="COMPRA A" Binding="{Binding BuyCity}" Width="110"/>
                                     <DataGridTextColumn Header="PAGUES" Binding="{Binding BuyPrice, StringFormat={}{0:N0}}" Width="80"/>
                                     <DataGridTextColumn Header="VEN A" Binding="{Binding SellCity}" Width="110"/>
@@ -161,21 +172,21 @@
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="ROI" Binding="{Binding InstantRoiPercent, StringFormat={}{0:0.0}%}" Width="55">
+                                    <DataGridTextColumn Header="VENDA INSTANTÀNIA" Binding="{Binding InstantRoiPercent, StringFormat={}{0:0.0}%}" Width="115">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Foreground" Value="{Binding InstantBrush}"/>
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="NET LISTAT" Binding="{Binding ListedNetProfit, StringFormat={}{0:N0}}" Width="95">
+                                    <DataGridTextColumn Header="NET LENT" Binding="{Binding ListedNetProfit, StringFormat={}{0:N0}}" Width="90">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Foreground" Value="{Binding ListedBrush}"/>
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="ROI LISTAT" Binding="{Binding ListedRoiPercent, StringFormat={}{0:0.0}%}" Width="95">
+                                    <DataGridTextColumn Header="VENDA LENTA" Binding="{Binding ListedRoiPercent, StringFormat={}{0:0.0}%}" Width="95">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Foreground" Value="{Binding ListedBrush}"/>
@@ -198,15 +209,24 @@
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Image Source="{Binding Icon}" Width="60" Height="60"
-                                                           Margin="0,0,6,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                    <Grid Width="60" Height="60" Margin="0,0,6,0">
+                                                        <Image Source="{Binding Icon}" Width="60" Height="60" Cursor="Hand"
+                                                               ToolTip="Doble clic per afegir o treure de preferits"
+                                                               PreviewMouseLeftButtonDown="FlipPhoto_MouseLeftButtonDown"
+                                                               RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        <Border Background="#CC000000" CornerRadius="6" Padding="2,0"
+                                                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="1"
+                                                                Visibility="{Binding StarVisibility}">
+                                                            <TextBlock Text="★" FontSize="11" Foreground="#FFD54A"/>
+                                                        </Border>
+                                                    </Grid>
                                                     <TextBlock Text="{Binding ItemId}" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
                                     <DataGridTextColumn Header="NOM" Binding="{Binding Name}" Width="*"/>
-                                    <DataGridTextColumn Header="Q" Binding="{Binding Quality}" Width="30"/>
+                                    <DataGridTextColumn Header="QUALITAT" Binding="{Binding QualityName}" Width="90"/>
                                     <DataGridTextColumn Header="COMPRA A" Binding="{Binding BuyCity}" Width="100"/>
                                     <DataGridTextColumn Header="PAGUES" Binding="{Binding BuyPrice, StringFormat={}{0:N0}}" Width="75"/>
                                     <DataGridTextColumn Header="VEN A" Binding="{Binding SellCity}" Width="100"/>
@@ -217,7 +237,7 @@
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="ROI" Binding="{Binding InstantRoiPercent, StringFormat={}{0:0.0}%}" Width="50">
+                                    <DataGridTextColumn Header="VENDA INSTANTÀNIA" Binding="{Binding InstantRoiPercent, StringFormat={}{0:0.0}%}" Width="115">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Foreground" Value="{Binding InstantBrush}"/>
@@ -234,14 +254,14 @@
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="NET LIST/PILA" Binding="{Binding ListedStackProfit, StringFormat={}{0:N0}}" Width="100">
+                                    <DataGridTextColumn Header="NET LENT/PILA" Binding="{Binding ListedStackProfit, StringFormat={}{0:N0}}" Width="105">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Foreground" Value="{Binding ListedBrush}"/>
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="ROI L" Binding="{Binding ListedRoiPercent, StringFormat={}{0:0.0}%}" Width="55">
+                                    <DataGridTextColumn Header="VENDA LENTA" Binding="{Binding ListedRoiPercent, StringFormat={}{0:0.0}%}" Width="95">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Foreground" Value="{Binding ListedBrush}"/>
@@ -258,43 +278,123 @@
             </TabItem>
 
             <!-- ================================ PREUS ================================ -->
-            <TabItem Header="Preus">
+            <TabItem x:Name="PricesTab" Header="Preus">
                 <Grid Margin="8,10,8,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                        <TextBox x:Name="ItemSearchBox" Width="240" Text="T4_BAG"/>
-                        <Button Content="Consultar" Click="Search_Click" Margin="8,0,0,0"/>
-                        <TextBlock Text="ID exacte de l'item (p. ex. T4_BAG, T5_ORE, T6_MAIN_SWORD@2)"
-                                   VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{StaticResource MutedBrush}"/>
+                        <TextBlock Text="Filtra" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource MutedBrush}"/>
+                        <TextBox x:Name="ProductFilterBox" Width="260" TextChanged="ProductFilter_TextChanged"
+                                 ToolTip="Filtra per nom, ID, encanteri, qualitat o ciutat (tot local, sense consultar l'API)."/>
+                        <Button Content="Actualitza" Click="ReloadProducts_Click" Margin="8,0,0,0"
+                                ToolTip="Recarrega la llista des de la BD local (no consulta l'API)."/>
+                        <TextBlock x:Name="ProductsCountText" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   Foreground="{StaticResource MutedBrush}"/>
+                        <TextBlock Text="Clica una fila per veure el detall · doble clic a la foto per afegir/traure de preferits."
+                                   VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{StaticResource MutedBrush}"
+                                   FontSize="11.5"/>
                     </StackPanel>
 
-                    <DataGrid Grid.Row="1" Style="{StaticResource GridStyle}" ItemsSource="{Binding Prices}"
-                              LoadingRow="PricesGrid_LoadingRow">
+                    <DataGrid x:Name="ProductsGrid" Grid.Row="1" Style="{StaticResource GridStyle}" RowHeight="64"
+                              ItemsSource="{Binding Products}" LoadingRow="ProductsGrid_LoadingRow"
+                              SelectionChanged="ProductsGrid_SelectionChanged">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="ITEM" Width="220">
+                            <DataGridTemplateColumn Header="FOTO" Width="78">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Image Source="{Binding Icon}" Width="60" Height="60"
-                                                   Margin="0,0,6,0" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                            <TextBlock Text="{Binding ItemId}" VerticalAlignment="Center"/>
-                                        </StackPanel>
+                                        <Grid Width="60" Height="60" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <Image Source="{Binding Icon}" Width="60" Height="60" Cursor="Hand"
+                                                   ToolTip="Doble clic per afegir o treure de preferits"
+                                                   PreviewMouseLeftButtonDown="ProductPhoto_MouseLeftButtonDown"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                                            <Border Background="#CC000000" CornerRadius="6" Padding="2,0"
+                                                    HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="1"
+                                                    Visibility="{Binding StarVisibility}">
+                                                <TextBlock Text="★" FontSize="11" Foreground="#FFD54A"/>
+                                            </Border>
+                                        </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="Q" Binding="{Binding Quality}" Width="35"/>
-                            <DataGridTextColumn Header="CIUTAT" Binding="{Binding City}" Width="130"/>
-                            <DataGridTextColumn Header="Compra" Binding="{Binding SellPriceMin, StringFormat={}{0:N0}}" Width="170"/>
-                            <DataGridTextColumn Header="DATA" Binding="{Binding SellDateText}" Width="140"/>
-                            <DataGridTextColumn Header="Venda" Binding="{Binding BuyPriceMax, StringFormat={}{0:N0}}" Width="180"/>
-                            <DataGridTextColumn Header="DATA" Binding="{Binding BuyDateText}" Width="140"/>
-                            <DataGridTextColumn Header="FONT" Binding="{Binding Source}" Width="*"/>
+                            <DataGridTextColumn Header="ITEM" Binding="{Binding ItemId}" Width="155"/>
+                            <DataGridTextColumn Header="NOM" Binding="{Binding Name}" Width="*"/>
+                            <DataGridTextColumn Header="NIVELL" Binding="{Binding TierText}" Width="55"/>
+                            <DataGridTextColumn Header="ENCANTERI" Binding="{Binding EnchantmentText}" Width="80"/>
+                            <DataGridTextColumn Header="QUALITAT" Binding="{Binding QualityName}" Width="105"/>
+                            <DataGridTextColumn Header="CIUTATS" Binding="{Binding CitiesText}" Width="145">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="ToolTip" Value="{Binding CitiesSearch}"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="COMPRA" Binding="{Binding BuyPriceText}" Width="100"/>
+                            <DataGridTextColumn Header="DATA" Binding="{Binding BuyDateText}" Width="95"/>
+                            <DataGridTextColumn Header="VENDA" Binding="{Binding SellPriceText}" Width="100"/>
+                            <DataGridTextColumn Header="DATA" Binding="{Binding SellDateText}" Width="95"/>
+                            <DataGridTextColumn Header="PES" Binding="{Binding WeightText}" Width="60"/>
+                            <DataGridTextColumn Header="PILA" Binding="{Binding StackText}" Width="55"/>
+                            <DataGridTextColumn Header="FONT" Binding="{Binding Source}" Width="65"/>
                         </DataGrid.Columns>
                     </DataGrid>
+
+                    <Border x:Name="ProductDetailPanel" Grid.Row="2" Visibility="Collapsed"
+                            Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush2}"
+                            BorderThickness="1" CornerRadius="6" Margin="0,8,0,0" Padding="12,10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Grid Width="48" Height="48">
+                                        <Image x:Name="DetailIcon" Width="48" Height="48" Cursor="Hand"
+                                               ToolTip="Doble clic per afegir o treure de preferits"
+                                               PreviewMouseLeftButtonDown="DetailPhoto_MouseLeftButtonDown"
+                                               RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        <Border x:Name="DetailStar" Background="#CC000000" CornerRadius="6" Padding="2,0"
+                                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="1"
+                                                Visibility="Collapsed">
+                                            <TextBlock Text="★" FontSize="10" Foreground="#FFD54A"/>
+                                        </Border>
+                                    </Grid>
+                                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="DetailTitle" FontSize="15" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="DetailSubtitle" Foreground="{StaticResource MutedBrush}"
+                                                   FontSize="11.5" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button Content="Tancar" Click="CloseProductDetail_Click"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top"/>
+                            </Grid>
+
+                            <TextBlock Grid.Row="1" Margin="0,8,0,6" FontSize="11"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       Text="DETALL PER ENCANTERI, QUALITAT I CIUTAT (compra = preu mínim de venda; venda = preu màxim de compra)"/>
+
+                            <DataGrid x:Name="ProductDetailGrid" Grid.Row="2"
+                                      Style="{StaticResource GridStyle}" RowHeight="27" FontSize="11.5"
+                                      MaxHeight="190" CanUserSortColumns="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="ENCANTERI" Binding="{Binding EnchantmentText}" Width="85"/>
+                                    <DataGridTextColumn Header="QUALITAT" Binding="{Binding QualityName}" Width="105"/>
+                                    <DataGridTextColumn Header="CIUTAT" Binding="{Binding City}" Width="125"/>
+                                    <DataGridTextColumn Header="COMPRA" Binding="{Binding BuyPriceText}" Width="95"/>
+                                    <DataGridTextColumn Header="DATA" Binding="{Binding BuyDateText}" Width="115"/>
+                                    <DataGridTextColumn Header="VENDA" Binding="{Binding SellPriceText}" Width="95"/>
+                                    <DataGridTextColumn Header="DATA" Binding="{Binding SellDateText}" Width="115"/>
+                                    <DataGridTextColumn Header="FONT" Binding="{Binding Source}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
                 </Grid>
             </TabItem>
 
@@ -310,7 +410,8 @@
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                         <Button x:Name="ClientButton" Content="Iniciar client" Click="Client_Click" Background="#24406B"/>
                         <Button x:Name="NatsButton" Content="Connectar NATS" Click="Nats_Click" Margin="8,0,0,0"/>
-                        <Button Content="Importa dades de l'API" Click="Refresh_Click" Margin="8,0,0,0"/>
+                        <Button Content="Importa preferits de l'API" Click="ImportApi_Click" Margin="8,0,0,0"
+                                ToolTip="Demana a l'API tots els preferits: totes les ciutats, qualitats i encanteris."/>
                         <TextBlock x:Name="SnifferStatusText" VerticalAlignment="Center" Margin="16,0,0,0"
                                    Foreground="{StaticResource MutedBrush}"/>
                     </StackPanel>
@@ -411,9 +512,11 @@
                             <ComboBoxItem Content="Cada 30 dies" Tag="30"/>
                         </ComboBox>
 
-                        <TextBlock Grid.Row="8" Grid.Column="0" Text="Llista de seguiment" VerticalAlignment="Top" Margin="0,4,0,10"/>
-                        <TextBox Grid.Row="8" Grid.Column="1" x:Name="WatchlistBox" Height="90" AcceptsReturn="True"
-                                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10"/>
+                        <TextBlock Grid.Row="8" Grid.Column="0" Text="Preferits" VerticalAlignment="Top" Margin="0,4,0,10"
+                                   ToolTip="Un ID per línia. També es poden afegir amb doble clic a la foto de Preus."/>
+                        <TextBox Grid.Row="8" Grid.Column="1" x:Name="FavoritesBox" Height="90" AcceptsReturn="True"
+                                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10"
+                                 ToolTip="Un ID per línia. En obrir l'app es consulten a l'API amb totes les ciutats, qualitats i encanteris."/>
 
                         <TextBlock Grid.Row="9" Grid.Column="0" Text="Port d'ingesta" VerticalAlignment="Center" Margin="0,0,0,10"/>
                         <TextBlock Grid.Row="9" Grid.Column="1" x:Name="PortText" Text="5099" Margin="0,0,0,10" Foreground="{StaticResource MutedBrush}"/>
@@ -428,7 +531,7 @@
 
                         <TextBlock Grid.Row="12" Grid.Column="0" Grid.ColumnSpan="2" TextWrapping="Wrap"
                                    Foreground="{StaticResource MutedBrush}" FontSize="11.5" Margin="0,8,0,0"
-                                   Text="El client local s'engega sense finestra (albiondata-client.exe -i http://localhost:5099 -nogui) i envia les dades a aquesta app. Si actives l'enviament públic, també rebrà el projecte AODP (mateixes dades, cap cost). La neteja de la BD esborra preus i ordres antics; conserva el catàleg i la configuració."/>
+                                   Text="El client local s'engega sense finestra (albiondata-client.exe -i http://localhost:5099 -nogui) i envia les dades a aquesta app. Si actives l'enviament públic, també rebrà el projecte AODP (mateixes dades, cap cost). Els preferits es consulten a l'API en obrir l'app. La neteja de la BD esborra preus i ordres antics; conserva el catàleg i la configuració."/>
                     </Grid>
                 </ScrollViewer>
             </TabItem>

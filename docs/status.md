@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-12-17** (session 5)_
+_Last updated: **2026-12-18** (session 6)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every work session and updated at the end — see `AGENTS.md`.
@@ -95,6 +95,23 @@ of every work session and updated at the end — see `AGENTS.md`.
 - [x] Named city-pair routes: save one buy city + one sell city (plus tier/enchantment/
       quality filters) under a name in the `routes` table, reload them from
       *Oportunitats* and delete them.
+- [x] *Preus* redesign: local-database-only product browser (no API calls), one row per
+      product + enchantment + quality with cities, price ranges and oldest timestamps
+      aggregated; clicking a row opens a per-city detail panel below the list; fixed the
+      row-click bug caused by bubbling `SelectionChanged`. Local filter by name, ID,
+      enchantment, quality, city or tier.
+- [x] *Preferits* (favourites): renamed from watchlist with automatic migration; refreshed
+      from the API on every app start (and manually via **Importa preferits de l'API**) for
+      all main cities, qualities 1–5 and catalogue enchantment variants; star overlay at
+      the bottom-right of every item photo; double-click photo toggles favourite in
+      *Preus*, *Oportunitats* (Flips and Bulk) and the detail panel; favourites sort first.
+- [x] UI polish in *Oportunitats* and *Preus*: quality names Normal–Masterpiece, clearer
+      **VENDA INSTANTÀNIA** / **VENDA LENTA** labels, fixed listed-sale calculation, removed
+      the misleading **Actualitza ara** button.
+- [x] Black Market is sell-only everywhere: excluded from buy opportunities, the buy-city
+      filter, saved-route buy cities and *Preus* buy prices/timestamps; remains a sell
+      destination and sell price source. Docs updated (`usage`, `data-sources`, `database`,
+      `handover`).
 
 ## How to update this page
 

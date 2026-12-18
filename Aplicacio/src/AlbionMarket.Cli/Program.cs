@@ -23,10 +23,10 @@ switch (cmd)
 {
     case "fetch":
     {
-        var items = rest.Length > 0 ? rest.ToList() : svc.Watchlist.ToList();
-        svc.Watchlist.Clear();
-        svc.Watchlist.AddRange(items);
-        await svc.RefreshWatchlistAsync();
+        var items = rest.Length > 0 ? rest.ToList() : svc.Favorites.ToList();
+        svc.Favorites.Clear();
+        svc.Favorites.AddRange(items);
+        await svc.RefreshFavoritesAsync();
         Console.WriteLine();
         await svc.RecomputeFlipsAsync();
         break;
@@ -34,9 +34,9 @@ switch (cmd)
 
     case "flips":
     {
-        if (rest.Length > 0) svc.Watchlist.Clear();
-        if (rest.Length > 0) svc.Watchlist.AddRange(rest);
-        await svc.RefreshWatchlistAsync();
+        if (rest.Length > 0) svc.Favorites.Clear();
+        if (rest.Length > 0) svc.Favorites.AddRange(rest);
+        await svc.RefreshFavoritesAsync();
         Console.WriteLine();
         var flips = await svc.RecomputeFlipsAsync();
         PrintFlips(flips, svc.Options.TaxRate);
@@ -100,9 +100,9 @@ switch (cmd)
     case "selftest":
     {
         // 1) valid item from the API
-        svc.Watchlist.Clear();
-        svc.Watchlist.Add("T4_BAG");
-        await svc.RefreshWatchlistAsync();
+        svc.Favorites.Clear();
+        svc.Favorites.Add("T4_BAG");
+        await svc.RefreshFavoritesAsync();
         var apiRows = await svc.Db.GetPricesAsync("T4_BAG");
         Console.WriteLine($"API -> {apiRows.Count} files per T4_BAG");
 

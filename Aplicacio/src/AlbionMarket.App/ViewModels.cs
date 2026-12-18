@@ -1,18 +1,49 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Windows;
 using System.Windows.Media;
 using AlbionMarket.Core.Models;
 
 namespace AlbionMarket.App;
 
+public static class QualityNames
+{
+    /// <summary>Official Albion quality names for the numeric quality 1–5.</summary>
+    public static string Display(int quality) => quality switch
+    {
+        1 => "Normal",
+        2 => "Good",
+        3 => "Outstanding",
+        4 => "Excellent",
+        5 => "Masterpiece",
+        _ => quality.ToString()
+    };
+}
+
 public sealed class FlipRow : INotifyPropertyChanged
 {
     private ImageSource? _icon;
+    private bool _isFavorite;
 
     public string ItemId { get; init; } = "";
     public string Name { get; init; } = "";
     public int Quality { get; init; }
+    public string QualityName => QualityNames.Display(Quality);
+
+    public bool IsFavorite
+    {
+        get => _isFavorite;
+        set
+        {
+            if (_isFavorite == value) return;
+            _isFavorite = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(StarVisibility));
+        }
+    }
+
+    public Visibility StarVisibility => IsFavorite ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Filled in the background by <see cref="LoadIcon"/>.</summary>
     public ImageSource? Icon
@@ -63,12 +94,85 @@ public sealed class FlipRow : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
+public sealed class PriceItemRow : INotifyPropertyChanged
+{
+    private ImageSource? _icon;
+    private bool _isFavorite;
+
+    /// <summary>Full item id, including the enchantment suffix (for example T4_BAG@2).</summary>
+    public string ItemId { get; init; } = "";
+    /// <summary>Base product id without enchantment suffix.</summary>
+    public string BaseItemId { get; init; } = "";
+    public string Name { get; init; } = "";
+    public int Tier { get; init; }
+    public string TierText => Tier > 0 ? $"T{Tier}" : "-";
+    public int Enchantment { get; init; }
+    public string EnchantmentText => Enchantment.ToString();
+    public int Quality { get; init; }
+    public string QualityName => QualityNames.Display(Quality);
+    public string GroupKey { get; init; } = "";
+    public string CitiesText { get; init; } = "";
+    public string CitiesSearch { get; init; } = "";
+    public string BuyPriceText { get; init; } = "-";
+    public string BuyDateText { get; init; } = "-";
+    public string SellPriceText { get; init; } = "-";
+    public string SellDateText { get; init; } = "-";
+    public string WeightText { get; init; } = "-";
+    public string StackText { get; init; } = "-";
+    public string Source { get; init; } = "";
+
+    public bool IsFavorite
+    {
+        get => _isFavorite;
+        set
+        {
+            if (_isFavorite == value) return;
+            _isFavorite = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(StarVisibility));
+        }
+    }
+
+    public Visibility StarVisibility => IsFavorite ? Visibility.Visible : Visibility.Collapsed;
+
+    public ImageSource? Icon
+    {
+        get => _icon;
+        private set
+        {
+            _icon = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public void LoadIcon() => ItemIcons.LoadAsync(BaseItemId, Quality, image => Icon = image);
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+public sealed class ProductPriceRow
+{
+    public string EnchantmentText { get; init; } = "0";
+    public int Quality { get; init; }
+    public string QualityName => QualityNames.Display(Quality);
+    public string City { get; init; } = "";
+    public string BuyPriceText { get; init; } = "-";
+    public string BuyDateText { get; init; } = "-";
+    public string SellPriceText { get; init; } = "-";
+    public string SellDateText { get; init; } = "-";
+    public string Source { get; init; } = "";
+}
+
 public sealed class PriceRow : INotifyPropertyChanged
 {
     private ImageSource? _icon;
 
     public string ItemId { get; init; } = "";
     public int Quality { get; init; }
+    public string QualityName => QualityNames.Display(Quality);
 
     /// <summary>Filled in the background by <see cref="LoadIcon"/>.</summary>
     public ImageSource? Icon
@@ -111,6 +215,7 @@ public sealed class MainViewModel
 {
     public ObservableCollection<FlipRow> Flips { get; } = new();
     public ObservableCollection<FlipRow> BulkFlips { get; } = new();
+    public ObservableCollection<PriceItemRow> Products { get; } = new();
     public ObservableCollection<PriceRow> Prices { get; } = new();
     public ObservableCollection<OrderRow> Orders { get; } = new();
 
