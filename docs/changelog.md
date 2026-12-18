@@ -3,6 +3,38 @@
 Chronological log of decisions and verifications. Enough to pick the thread back up from
 anywhere without reading the code.
 
+## 2026-12-18 — Session 7: API pause switch, navigable log and sniffer price overflow
+
+- **On-demand API refresh in *Preus***: the detail panel next to **Tancar** now has
+  **Actualitza de l'API**, which requests the selected item and quality for every main
+  city (including the Black Market), merges the result into SQLite and reloads the list
+  while keeping the detail panel open. The *Actualitzant...* state is per item and
+  restores even on failure. `AlbionApiClient.GetPricesAsync` accepts
+  `failFastOnRateLimit`; when AODP returns 429, the refresh returns immediately with
+  `LastError` carrying the `ratelimit-reset` local time instead of waiting through the
+  rate-limit window. Single-item refreshes use their own gate so they do not queue behind
+  the catalogue explorer.
+- **Automatic API updates switch**: *Configuració → Actualització automàtica de l'API*
+  (`apiAutoRefresh`, on by default) controls the favourites query on app start and the
+  11-minute catalogue explorer. Unticking and saving pauses automatic API calls while the
+  app stays fully usable with local data; manual refreshes still work. The explorer fails
+  fast on 429 and leaves its cursor untouched when a batch is throttled.
+- **Navigable log console**: the log keeps the user's viewport fixed when scrolled up
+  while new lines append below; reaching the bottom again resumes auto-follow. Selection
+  and copying still work.
+- **`UnitPriceSilver` overflow fixed**: raw auction prices are in 1/10,000 silver and
+  exceed `Int32` for items above ~214,748 silver. `MarketOrder.Price` is now `long`
+  (accepting numbers sent as strings too) and is divided by 10,000 before storage;
+  aggregate price fields clamp safely back to `int`. This fixes
+  `The JSON value could not be converted to System.Int32. Path: $.Orders[0].UnitPriceSilver`.
+
+Verification:
+
+- `dotnet build` (Debug): 0 warnings, 0 errors; app relaunched and window opened.
+- Temporary parser check: `83000000000` and `"83000000000"` both parse and normalise to
+  `8,300,000` silver.
+- Docs updated (`usage`, `status`); MkDocs validation runs in `scripts/session-end`.
+
 ## 2026-12-18 — Session 6: Preus browser, favourites and Black Market sell-only
 
 - **Preus is database-only**: the tab no longer calls the API or offers a refresh action;

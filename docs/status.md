@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-12-18** (session 6)_
+_Last updated: **2026-12-18** (session 7)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every work session and updated at the end — see `AGENTS.md`.
@@ -112,6 +112,20 @@ of every work session and updated at the end — see `AGENTS.md`.
       filter, saved-route buy cities and *Preus* buy prices/timestamps; remains a sell
       destination and sell price source. Docs updated (`usage`, `data-sources`, `database`,
       `handover`).
+- [x] On-demand API refresh for the selected *Preus* row: **Actualitza de l'API** next to
+      **Tancar** requests the selected item and quality for every main city, merges it into
+      the database and reloads the list keeping the detail panel open. The *Actualitzant...*
+      state is tracked per item, and API rate limits fail fast with the reset time shown next
+      to the button.
+- [x] *Configuració → Actualització automàtica de l'API* checkbox: pauses the favourites
+      refresh on app start and the 11-minute catalogue explorer without blocking local use
+      or manual API refresh buttons; stored in SQLite (`apiAutoRefresh`). Explorer now fails
+      fast on rate limits and does not advance its cursor when a batch is throttled.
+- [x] Log console is navigable: when scrolled up, incoming lines no longer drag the view to
+      the bottom; auto-follow resumes when scrolled back to the end.
+- [x] `UnitPriceSilver` parsed as `long` (with reading from string allowed): raw game prices
+      in 1/10,000 silver overflow `Int32` for items over ~214,748 silver, which produced
+      `The JSON value could not be converted to System.Int32. Path: $.Orders[0].UnitPriceSilver`.
 
 ## How to update this page
 

@@ -392,13 +392,13 @@ public sealed class MarketDatabase
                 ItemId = g.Key.ItemId,
                 City = g.Key.City,
                 Quality = g.Key.Quality,
-                SellPriceMin = offers.Count > 0 ? offers.Min(o => o.Price) : 0,
+                SellPriceMin = offers.Count > 0 ? ToPrice(offers.Min(o => o.Price)) : 0,
                 SellPriceMinDate = offers.Count > 0 ? now : DateTime.MinValue,
-                SellPriceMax = offers.Count > 0 ? offers.Max(o => o.Price) : 0,
+                SellPriceMax = offers.Count > 0 ? ToPrice(offers.Max(o => o.Price)) : 0,
                 SellPriceMaxDate = offers.Count > 0 ? now : DateTime.MinValue,
-                BuyPriceMin = requests.Count > 0 ? requests.Min(o => o.Price) : 0,
+                BuyPriceMin = requests.Count > 0 ? ToPrice(requests.Min(o => o.Price)) : 0,
                 BuyPriceMinDate = requests.Count > 0 ? now : DateTime.MinValue,
-                BuyPriceMax = requests.Count > 0 ? requests.Max(o => o.Price) : 0,
+                BuyPriceMax = requests.Count > 0 ? ToPrice(requests.Max(o => o.Price)) : 0,
                 BuyPriceMaxDate = requests.Count > 0 ? now : DateTime.MinValue
             });
         }
@@ -406,6 +406,9 @@ public sealed class MarketDatabase
         if (rows.Count > 0)
             await MergePricesAsync(rows, source, ct).ConfigureAwait(false);
     }
+
+    private static int ToPrice(long value) =>
+        value > int.MaxValue ? int.MaxValue : value < 0 ? 0 : (int)value;
 
     public async Task<List<StoredOrder>> GetRecentOrdersAsync(int limit = 200, CancellationToken ct = default)
     {

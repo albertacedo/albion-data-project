@@ -21,7 +21,11 @@ public sealed class MarketOrder
     public string LocationId { get; set; } = "";
     [JsonPropertyName("QualityLevel")] public int Quality { get; set; } = 1;
     [JsonPropertyName("EnchantmentLevel")] public int Enchantment { get; set; }
-    [JsonPropertyName("UnitPriceSilver")] public int Price { get; set; }
+    // Raw game prices are in 1/10,000 silver and can exceed Int32 for items
+    // above ~214,748 silver. The app divides by 10,000 before storing them.
+    [JsonPropertyName("UnitPriceSilver")]
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public long Price { get; set; }
     [JsonPropertyName("Amount")] public int Amount { get; set; }
     [JsonPropertyName("AuctionType")] public string AuctionType { get; set; } = "";
     [JsonPropertyName("Expires")] public string Expires { get; set; } = "";

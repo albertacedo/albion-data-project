@@ -18,6 +18,11 @@ public partial class MainWindow : Window
     private MarketService? _svc;
     private bool _busy;
     private int _countTicks;
+    private ScrollViewer? _logScroller;
+    private bool _logFollowTail = true;
+    private double _logPinnedVertical;
+    private double _logPinnedHorizontal;
+    private bool _logRestoring;
     private bool _loadingRoutes;
     private List<Flip> _allFlips = new();
     private List<SavedRoute> _routes = new();
@@ -26,6 +31,9 @@ public partial class MainWindow : Window
     private string? _detailBaseId;
     private string? _detailKey;
     private bool _loadingProducts;
+    private readonly SemaphoreSlim _productsLoadGate = new(1, 1);
+    private readonly HashSet<string> _refreshingKeys = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _refreshMessages = new(StringComparer.OrdinalIgnoreCase);
 
     public MainWindow()
     {
@@ -38,6 +46,7 @@ public partial class MainWindow : Window
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
+        AttachLogScroller();
         _svc = new MarketService();
         _svc.Log += AppendLog;
         _svc.FlipsChanged += OnFlipsChanged;
@@ -55,10 +64,15 @@ public partial class MainWindow : Window
 
         // On every app open, refresh the favourites first: all cities,
         // qualities and enchantment variants. They appear at the top of Preus.
-        if (_svc.Favorites.Count > 0)
+        // Skipped when automatic API updates are paused in Configuració.
+        if (_svc.Favorites.Count > 0 && _svc.ApiAutoRefresh)
         {
             AppendLog($"En obrir l'app: consultant {_svc.Favorites.Count} preferits a l'API...");
             await _svc.RefreshFavoritesAsync();
+        }
+        else if (_svc.Favorites.Count > 0)
+        {
+            AppendLog("Actualització automàtica de l'API en pausa: no es consulten els preferits en obrir l'app.");
         }
         await _svc.RecomputeFlipsAsync();
 
@@ -97,6 +111,7 @@ public partial class MainWindow : Window
         ClientPathBox.Text = _svc.ClientPath;
         AlsoPublicCheck.IsChecked = _svc.AlsoUploadToPublicProject;
         AutoStartCheck.IsChecked = _svc.AutoStart;
+        ApiAutoRefreshCheck.IsChecked = _svc.ApiAutoRefresh;
         SelectCleanupOption(_svc.CleanupDays);
         FavoritesBox.Text = string.Join(Environment.NewLine, _svc.Favorites);
         PortText.Text = _svc.IngestPort.ToString();
@@ -244,6 +259,19 @@ public partial class MainWindow : Window
         DetailStar.Visibility = row.IsFavorite ? Visibility.Visible : Visibility.Collapsed;
         ProductDetailGrid.ItemsSource = details;
         ProductDetailPanel.Visibility = Visibility.Visible;
+        UpdateDetailRefreshButton();
+    }
+
+    private void UpdateDetailRefreshButton()
+    {
+        if (RefreshProductButton is null) return;
+        var refreshing = _detailKey is not null && _refreshingKeys.Contains(_detailKey);
+        RefreshProductButton.Content = refreshing ? "Actualitzant..." : "Actualitza de l'API";
+        RefreshProductButton.IsEnabled = !refreshing;
+        DetailRefreshStatus.Text = _detailKey is not null &&
+            _refreshMessages.TryGetValue(_detailKey, out var message)
+            ? message
+            : "";
     }
 
     private void RefreshDetailStar()
@@ -252,6 +280,30 @@ public partial class MainWindow : Window
         var favorite = _allProducts.Any(r =>
             string.Equals(r.BaseItemId, _detailBaseId, StringComparison.OrdinalIgnoreCase) && r.IsFavorite);
         DetailStar.Visibility = favorite ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void RefreshProduct_Click(object sender, RoutedEventArgs e)
+    {
+        if (_svc is null || _detailKey is null) return;
+        var key = _detailKey;
+        var selected = _allProducts.FirstOrDefault(r =>
+            string.Equals(r.GroupKey, key, StringComparison.OrdinalIgnoreCase));
+        if (selected is null || !_refreshingKeys.Add(key)) return;
+
+        _refreshMessages.Remove(key);
+        UpdateDetailRefreshButton();
+        try
+        {
+            var result = await _svc.RefreshItemAsync(selected.ItemId, selected.Quality);
+            _refreshMessages[key] = result.Message;
+            if (result.Success && result.Rows > 0)
+                await LoadProductsAsync(preserveDetail: true);
+        }
+        finally
+        {
+            _refreshingKeys.Remove(key);
+            UpdateDetailRefreshButton();
+        }
     }
 
     private void CloseProductDetail_Click(object sender, RoutedEventArgs e) => CloseProductDetail();
@@ -264,6 +316,7 @@ public partial class MainWindow : Window
         DetailStar.Visibility = Visibility.Collapsed;
         _detailBaseId = null;
         _detailKey = null;
+        DetailRefreshStatus.Text = "";
         ProductsGrid.SelectedItem = null;
     }
 
@@ -473,14 +526,73 @@ public partial class MainWindow : Window
             : 0;
     }
 
+    private void AttachLogScroller()
+    {
+        if (_logScroller is not null) return;
+        LogBox.ApplyTemplate();
+        _logScroller = LogBox.Template.FindName("PART_ContentHost", LogBox) as ScrollViewer;
+        if (_logScroller is not null) _logScroller.ScrollChanged += LogScroll_ScrollChanged;
+    }
+
+    private void LogScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (_logScroller is null || _logRestoring) return;
+        var atBottom = _logScroller.ScrollableHeight <= 0 ||
+                       _logScroller.VerticalOffset >= _logScroller.ScrollableHeight - 2;
+        _logFollowTail = atBottom;
+        if (!atBottom)
+        {
+            _logPinnedVertical = _logScroller.VerticalOffset;
+            _logPinnedHorizontal = _logScroller.HorizontalOffset;
+        }
+    }
+
     private void AppendLog(string message)
     {
         Dispatcher.BeginInvoke(() =>
         {
-            LogBox.AppendText($"{DateTime.Now:HH:mm:ss}  {message}{Environment.NewLine}");
+            var line = $"{DateTime.Now:HH:mm:ss}  {message}{Environment.NewLine}";
+            var follow = _logScroller is null || _logFollowTail;
+            var pinnedV = _logPinnedVertical;
+            var pinnedH = _logPinnedHorizontal;
+
+            // While text grows below the user's viewport, ignore caret-driven
+            // ScrollChanged events until the pinned offset is restored.
+            if (!follow) _logRestoring = true;
+            LogBox.AppendText(line);
             if (LogBox.Text.Length > 120_000)
+            {
                 LogBox.Text = LogBox.Text[^80_000..];
-            LogBox.ScrollToEnd();
+                LogBox.CaretIndex = LogBox.Text.Length;
+            }
+
+            if (follow)
+            {
+                LogBox.ScrollToEnd();
+                _logFollowTail = true;
+                _logRestoring = false;
+                return;
+            }
+
+            // The user is reading older lines: keep their viewport fixed
+            // while new messages are appended below.
+            Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
+            {
+                if (_logScroller is null)
+                {
+                    _logRestoring = false;
+                    return;
+                }
+                try
+                {
+                    _logScroller.ScrollToVerticalOffset(Math.Min(pinnedV, _logScroller.ScrollableHeight));
+                    _logScroller.ScrollToHorizontalOffset(Math.Min(pinnedH, _logScroller.ScrollableWidth));
+                    _logPinnedVertical = pinnedV;
+                    _logPinnedHorizontal = pinnedH;
+                    _logFollowTail = false;
+                }
+                finally { _logRestoring = false; }
+            });
         });
     }
 
@@ -571,12 +683,14 @@ public partial class MainWindow : Window
 
     private async void ReloadProducts_Click(object sender, RoutedEventArgs e) => await LoadProductsAsync();
 
-    private async Task LoadProductsAsync()
+    private async Task LoadProductsAsync(bool preserveDetail = false)
     {
-        if (_svc is null || _loadingProducts) return;
+        if (_svc is null) return;
+        await _productsLoadGate.WaitAsync();
         _loadingProducts = true;
         try
         {
+            var keepKey = preserveDetail ? _detailKey : null;
             if (_vm.ItemNames.Count == 0)
                 _vm.ItemNames = await _svc.Db.GetItemNamesAsync();
             var prices = await _svc.Db.GetPricesAsync(onlyActive: true);
@@ -585,11 +699,25 @@ public partial class MainWindow : Window
             _productDetails = built.Details;
             CloseProductDetail();
             ApplyProductFilter();
+            if (keepKey is not null)
+            {
+                var row = _vm.Products.FirstOrDefault(p =>
+                    string.Equals(p.GroupKey, keepKey, StringComparison.OrdinalIgnoreCase));
+                if (row is not null)
+                {
+                    ProductsGrid.SelectedItem = row;
+                    ProductsGrid.ScrollIntoView(row);
+                }
+            }
             AppendLog($"Preus carregats de la BD: {_allProducts.Count} variants " +
                       $"({_allProducts.Select(r => r.BaseItemId).Distinct(StringComparer.OrdinalIgnoreCase).Count()} productes).");
         }
         catch (Exception ex) { AppendLog($"Error carregant preus: {ex.Message}"); }
-        finally { _loadingProducts = false; }
+        finally
+        {
+            _loadingProducts = false;
+            _productsLoadGate.Release();
+        }
     }
 
     private void ApplyProductFilter()
@@ -805,6 +933,8 @@ public partial class MainWindow : Window
         _svc.ClientPath = ClientPathBox.Text.Trim();
         _svc.AlsoUploadToPublicProject = AlsoPublicCheck.IsChecked == true;
         _svc.AutoStart = AutoStartCheck.IsChecked == true;
+        var wasApiAutoRefresh = _svc.ApiAutoRefresh;
+        _svc.ApiAutoRefresh = ApiAutoRefreshCheck.IsChecked == true;
         _svc.CleanupDays = SelectedCleanupDays();
 
         _svc.Favorites.Clear();
@@ -814,6 +944,7 @@ public partial class MainWindow : Window
 
         ApplyFilters(showLog: false);
         _svc.SaveSettings();
+        if (wasApiAutoRefresh != _svc.ApiAutoRefresh) _svc.ApplyApiAutoRefresh();
         RegionLabel.Text = _svc.Region.ToString();
         AppendLog("Configuració desada.");
         RefreshState();

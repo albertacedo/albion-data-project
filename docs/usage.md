@@ -38,13 +38,21 @@ Quality is still stored as its numeric value `1`–`5` so saved filters and rout
 compatible.
 
 At the bottom there is a log: every line says what happened (requests, ingests, errors).
-If something looks wrong, read that first.
+If something looks wrong, read that first. If you scroll up to read older lines, new
+messages keep appending below without moving your view; scroll back to the bottom to
+resume following new lines. The text can be selected and copied as usual.
 
 ### Updating prices and favourites
 
 - Every time the app opens, the **favourites** list is requested from the API first, for
   all cities, qualities 1–5 and every enchantment variant found in the catalogue
   (subject to the rate limit described in [Data sources](data-sources.md)).
+- *Configuració → Actualització automàtica de l'API* (ticked by default) controls both
+  the favourites refresh on app start and the background catalogue explorer (one batch
+  of 100 items every 11 minutes). Untick and **Desar** to pause automatic API calls;
+  the rest of the app keeps working with local data. Manual refreshes (**Importa
+  preferits de l'API**, **Actualitza de l'API** in *Preus*) still work while paused.
+  The setting is stored in SQLite.
 - **Importa preferits de l'API** in *Local sniffer* requests the favourites again on
   demand.
 - There is no "refresh now" button in *Oportunitats*: the opportunity grid is recalculated
@@ -57,18 +65,22 @@ If something looks wrong, read that first.
 
 ### Prices tab (product browser)
 
-*Preus* never calls the API itself. It loads every active price row with stored data from
-the local database, grouped into one row per product + enchantment + quality. Each row shows
-the item icon, item id, name, tier, enchantment, quality (Normal–Masterpiece), the cities
-(for example `Thetford +3`), the buy price range and oldest timestamp, the sell price range
-and oldest timestamp, weight, stack size and source; favourites are listed first. The
-**Filtra** box filters this list locally by name, id, enchantment, quality, city or tier,
-and **Actualitza** reloads the list from the database.
+*Preus* loads every active price row with stored data from the local database, grouped into
+one row per product + enchantment + quality. Each row shows the item icon, item id, name,
+tier, enchantment, quality (Normal–Masterpiece), the cities (for example `Thetford +3`), the
+buy price range and oldest timestamp, the sell price range and oldest timestamp, weight,
+stack size and source; favourites are listed first. The **Filtra** box filters this list
+locally by name, id, enchantment, quality, city or tier, and **Actualitza** reloads the list
+from the database.
 
 Clicking a row opens a detail panel below the list with that exact product + enchantment +
 quality broken down per city, with each city's buy price and date, sell price and date, and
-source. Double-clicking any item photo (in *Preus* or *Oportunitats*) toggles the item as a
-favourite.
+source. Next to **Tancar**, **Actualitza de l'API** asks the API for the selected item in
+every main city (including the Black Market) for that quality, merges the result into SQLite
+and reloads the list while keeping the detail panel open. The *Actualitzant...* state belongs
+only to the item being refreshed; the result or any API rate-limit message (with the reset
+time) is shown next to the button. Double-clicking any item photo (in *Preus* or
+*Oportunitats*) toggles the item as a favourite.
 
 Because the Black Market is sell-only, it never contributes buy prices or buy timestamps in
 *Preus* (its row and per-city detail show `-` in **COMPRA**) and it never appears as a buy
@@ -178,7 +190,9 @@ other filters.
 
 The app also runs a slow background catalogue exploration: every 11 minutes it asks the
 API for the next 100 catalogue items and stores their prices. This is independent of the
-favourites list and continues from its saved position after restarting the app.
+favourites list and continues from its saved position after restarting the app. Untick
+*Configuració → Actualització automàtica de l'API* to pause it (and the favourites query
+on app start); manual API refreshes are still available.
 
 
 ## Configure taxes correctly

@@ -19,6 +19,8 @@ public sealed class MarketService : IAsyncDisposable
 {
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly SemaphoreSlim _cleanupGate = new(1, 1);
+    private readonly SemaphoreSlim _itemRefreshGate = new(1, 1);
+    private readonly SemaphoreSlim _explorerWake = new(0, 1);
     private readonly CancellationTokenSource _explorerCts = new();
     private Task? _explorerTask;
     private int _recomputeScheduled;
@@ -43,6 +45,12 @@ public sealed class MarketService : IAsyncDisposable
 
     /// <summary>Start the local client and connect NATS as soon as the app opens.</summary>
     public bool AutoStart { get; set; } = true;
+
+    /// <summary>
+    /// Automatic API updates: favourites on app start and the background catalogue
+    /// explorer. Manual refreshes remain available when this is off.
+    /// </summary>
+    public bool ApiAutoRefresh { get; set; } = true;
     public DateTime? LastRefreshUtc { get; private set; }
     public const int CatalogBatchSize = 100;
     public static readonly TimeSpan CatalogInterval = TimeSpan.FromMinutes(11);
@@ -112,6 +120,7 @@ public sealed class MarketService : IAsyncDisposable
         ClientPath = AppPaths.ResolveClientExe(Db.GetSetting("clientPath"));
         AlsoUploadToPublicProject = Db.GetSetting("alsoPublic") == "1";
         AutoStart = Db.GetSetting("autoStart") != "0";
+        ApiAutoRefresh = Db.GetSetting("apiAutoRefresh") != "0";
         CleanupDays = (int)GetDouble("cleanupDays", CleanupDays);
 
         var list = Db.GetSetting("favorites");
@@ -143,6 +152,7 @@ public sealed class MarketService : IAsyncDisposable
         Db.SetSetting("clientPath", ClientPath);
         Db.SetSetting("alsoPublic", AlsoUploadToPublicProject ? "1" : "0");
         Db.SetSetting("autoStart", AutoStart ? "1" : "0");
+        Db.SetSetting("apiAutoRefresh", ApiAutoRefresh ? "1" : "0");
         Db.SetSetting("cleanupDays", CleanupDays.ToString(CultureInfo.InvariantCulture));
         Db.SetSetting("favorites", string.Join(",", Favorites));
         StateChanged?.Invoke();
@@ -236,8 +246,16 @@ public sealed class MarketService : IAsyncDisposable
 
             var expanded = await ExpandFavoriteItemsAsync(ct).ConfigureAwait(false);
             Log?.Invoke($"Actualitzant {Favorites.Count} preferits ({expanded.Count} variants amb encanteris) des de {Api.BaseUrl}...");
-            var prices = await Api.GetPricesAsync(expanded, Locations.MainCities, new[] { 1, 2, 3, 4, 5 }, ct)
+            var prices = await Api.GetPricesAsync(
+                    expanded, Locations.MainCities, new[] { 1, 2, 3, 4, 5 }, ct,
+                    failFastOnRateLimit: true)
                 .ConfigureAwait(false);
+
+            if (prices.Count == 0 && !string.IsNullOrWhiteSpace(Api.LastError))
+            {
+                Log?.Invoke($"Preferits no actualitzats: {Api.LastError}");
+                return;
+            }
 
             var usable = prices.Where(p => p.City.Length > 0).ToList();
             await Db.MergePricesAsync(usable, "api", ct).ConfigureAwait(false);
@@ -255,6 +273,62 @@ public sealed class MarketService : IAsyncDisposable
         finally
         {
             _refreshGate.Release();
+            StateChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// On-demand refresh for a single item variant selected in the UI: asks the API
+    /// for its current prices in every main city (including the Black Market, which
+    /// is sell-only) and stores them in the local database. It does not wait for the
+    /// API rate-limit window: if the API throttles, it returns the reset time so the
+    /// UI can tell the user instead of staying stuck on "Actualitzant...".
+    /// </summary>
+    public async Task<(bool Success, int Rows, string Message)> RefreshItemAsync(
+        string itemId, int? quality = null, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(itemId))
+            return (false, 0, "No hi ha cap article seleccionat.");
+
+        await _itemRefreshGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var qualities = quality is > 0 ? new[] { quality.Value } : new[] { 1, 2, 3, 4, 5 };
+            Log?.Invoke($"Actualitzant {itemId} (Q{string.Join("/Q", qualities)}) des de l'API per a totes les ciutats...");
+            var prices = await Api.GetPricesAsync(
+                    new[] { itemId.Trim() }, Locations.MainCities, qualities, ct,
+                    failFastOnRateLimit: true)
+                .ConfigureAwait(false);
+
+            if (prices.Count == 0 && !string.IsNullOrWhiteSpace(Api.LastError))
+            {
+                Log?.Invoke(Api.LastError);
+                return (false, 0, Api.LastError!);
+            }
+
+            var usable = prices.Where(p => p.City.Length > 0).ToList();
+            await Db.MergePricesAsync(usable, "api", ct).ConfigureAwait(false);
+
+            LastRefreshUtc = DateTime.UtcNow;
+            var message = usable.Count == 0
+                ? "L'API no ha retornat preus per a aquest article."
+                : $"Preus actualitzats: {usable.Count} files de " +
+                  $"{usable.Select(p => p.City).Distinct(StringComparer.OrdinalIgnoreCase).Count()} ciutats.";
+            Log?.Invoke($"API: {itemId} — {message}");
+
+            await RecomputeFlipsAsync(ct).ConfigureAwait(false);
+            return (true, usable.Count, message);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            var message = $"Error actualitzant l'article: {ex.Message}";
+            Log?.Invoke(message);
+            return (false, 0, message);
+        }
+        finally
+        {
+            _itemRefreshGate.Release();
             StateChanged?.Invoke();
         }
     }
@@ -304,7 +378,19 @@ public sealed class MarketService : IAsyncDisposable
     {
         if (_explorerTask is not null) return;
         _explorerTask = Task.Run(() => CatalogExplorerLoopAsync(_explorerCts.Token));
-        Log?.Invoke($"Exploració API automàtica activada: un lot de {CatalogBatchSize} items cada 11 minuts.");
+        Log?.Invoke(ApiAutoRefresh
+            ? $"Exploració API automàtica activada: un lot de {CatalogBatchSize} items cada 11 minuts."
+            : "Exploració API automàtica en pausa (Configuració → Actualització automàtica de l'API).");
+    }
+
+    /// <summary>Wakes the explorer loop after the setting changes, or stops it at the next check.</summary>
+    public void ApplyApiAutoRefresh()
+    {
+        StartCatalogExplorer();
+        if (_explorerWake.CurrentCount == 0) _explorerWake.Release();
+        Log?.Invoke(ApiAutoRefresh
+            ? "Actualització automàtica de l'API activada; el pròxim lot es farà ara."
+            : "Actualització automàtica de l'API en pausa; les dades locals i les consultes manuals segueixen disponibles.");
     }
 
     private async Task CatalogExplorerLoopAsync(CancellationToken ct)
@@ -314,8 +400,12 @@ public sealed class MarketService : IAsyncDisposable
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(CatalogInterval, ct).ConfigureAwait(false);
+                while (_explorerWake.Wait(0)) { /* consume wake-up signal */ }
+                if (!ApiAutoRefresh) continue;
                 await CleanupIfDueAsync(ct).ConfigureAwait(false);
+                if (!ApiAutoRefresh) continue;
                 await RefreshCatalogBatchAsync(ct).ConfigureAwait(false);
+                while (_explorerWake.Wait(0)) { /* ignore stale wake-up after a batch */ }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
@@ -324,6 +414,7 @@ public sealed class MarketService : IAsyncDisposable
 
     private async Task RefreshCatalogBatchAsync(CancellationToken ct)
     {
+        if (!ApiAutoRefresh) return;
         if (!await _refreshGate.WaitAsync(0, ct).ConfigureAwait(false))
         {
             Log?.Invoke("Exploració API ajornada: ja hi ha una actualització en curs.");
@@ -332,6 +423,7 @@ public sealed class MarketService : IAsyncDisposable
 
         try
         {
+            if (!ApiAutoRefresh) return;
             var ids = await Db.GetItemIdsAsync(ct).ConfigureAwait(false);
             if (ids.Count == 0) return;
 
@@ -340,8 +432,21 @@ public sealed class MarketService : IAsyncDisposable
             var batch = ids.Skip(cursor).Take(CatalogBatchSize).ToList();
             if (batch.Count == 0) return;
 
-            var prices = await Api.GetPricesAsync(batch, Locations.MainCities, new[] { 1, 2, 3, 4, 5 }, ct)
+            var prices = await Api.GetPricesAsync(
+                    batch, Locations.MainCities, new[] { 1, 2, 3, 4, 5 }, ct,
+                    failFastOnRateLimit: true)
                 .ConfigureAwait(false);
+            if (!ApiAutoRefresh)
+            {
+                Log?.Invoke("Exploració API aturada: actualització automàtica en pausa.");
+                return;
+            }
+            if (prices.Count == 0 && !string.IsNullOrWhiteSpace(Api.LastError))
+            {
+                Log?.Invoke($"Exploració API ajornada: {Api.LastError}");
+                return;
+            }
+
             var usable = prices.Where(p => p.City.Length > 0).ToList();
             await Db.MergePricesAsync(usable, "api", ct).ConfigureAwait(false);
 
@@ -535,6 +640,8 @@ public sealed class MarketService : IAsyncDisposable
         }
         _explorerCts.Dispose();
         _cleanupGate.Dispose();
+        _itemRefreshGate.Dispose();
+        _explorerWake.Dispose();
         StopLocalClient();
         if (Nats is not null) await Nats.DisposeAsync().ConfigureAwait(false);
         await Ingest.DisposeAsync().ConfigureAwait(false);

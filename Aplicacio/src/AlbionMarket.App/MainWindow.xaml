@@ -353,7 +353,11 @@
                             </Grid.RowDefinitions>
 
                             <Grid Grid.Row="0">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Grid Width="48" Height="48">
                                         <Image x:Name="DetailIcon" Width="48" Height="48" Cursor="Hand"
                                                ToolTip="Doble clic per afegir o treure de preferits"
@@ -371,8 +375,16 @@
                                                    FontSize="11.5" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </StackPanel>
-                                <Button Content="Tancar" Click="CloseProductDetail_Click"
-                                        HorizontalAlignment="Right" VerticalAlignment="Top"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="DetailRefreshStatus" VerticalAlignment="Center"
+                                               Margin="0,0,12,0" MaxWidth="420" FontSize="11.5"
+                                               Foreground="{StaticResource MutedBrush}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <Button x:Name="RefreshProductButton" Content="Actualitza de l'API"
+                                            Click="RefreshProduct_Click" Margin="0,0,8,0"
+                                            ToolTip="Demana a l'API els preus actuals d'aquest article per a totes les ciutats."/>
+                                    <Button Content="Tancar" Click="CloseProductDetail_Click"/>
+                                </StackPanel>
                             </Grid>
 
                             <TextBlock Grid.Row="1" Margin="0,8,0,6" FontSize="11"
@@ -479,6 +491,7 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Servidor" VerticalAlignment="Center" Margin="0,0,0,10"/>
@@ -504,34 +517,39 @@
                                   Content="En obrir l'app: client local en segon pla i NATS connectat"
                                   Foreground="{StaticResource TextBrush}" Margin="0,0,0,10"/>
 
-                        <TextBlock Grid.Row="7" Grid.Column="0" Text="Esborrar dades antigues de la BD" VerticalAlignment="Center" Margin="0,0,0,10"/>
-                        <ComboBox Grid.Row="7" Grid.Column="1" x:Name="CleanupCombo" Width="280" HorizontalAlignment="Left" Margin="0,0,0,10">
+                        <CheckBox Grid.Row="7" Grid.Column="1" x:Name="ApiAutoRefreshCheck"
+                                  Content="Actualització automàtica de l'API (preferits en obrir i exploració cada 11 min)"
+                                  Foreground="{StaticResource TextBrush}" Margin="0,0,0,10"
+                                  ToolTip="Desmarca-ho per pausar les consultes automàtiques a l'API. Les dades locals i els botons manuals (Actualitza de l'API, Importa preferits) segueixen funcionant."/>
+
+                        <TextBlock Grid.Row="8" Grid.Column="0" Text="Esborrar dades antigues de la BD" VerticalAlignment="Center" Margin="0,0,0,10"/>
+                        <ComboBox Grid.Row="8" Grid.Column="1" x:Name="CleanupCombo" Width="280" HorizontalAlignment="Left" Margin="0,0,0,10">
                             <ComboBoxItem Content="Mai (conservar tot)" Tag="0"/>
                             <ComboBoxItem Content="Cada dia (dades de més de 24 h)" Tag="1"/>
                             <ComboBoxItem Content="Cada 7 dies" Tag="7"/>
                             <ComboBoxItem Content="Cada 30 dies" Tag="30"/>
                         </ComboBox>
 
-                        <TextBlock Grid.Row="8" Grid.Column="0" Text="Preferits" VerticalAlignment="Top" Margin="0,4,0,10"
+                        <TextBlock Grid.Row="9" Grid.Column="0" Text="Preferits" VerticalAlignment="Top" Margin="0,4,0,10"
                                    ToolTip="Un ID per línia. També es poden afegir amb doble clic a la foto de Preus."/>
-                        <TextBox Grid.Row="8" Grid.Column="1" x:Name="FavoritesBox" Height="90" AcceptsReturn="True"
+                        <TextBox Grid.Row="9" Grid.Column="1" x:Name="FavoritesBox" Height="90" AcceptsReturn="True"
                                  TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10"
                                  ToolTip="Un ID per línia. En obrir l'app es consulten a l'API amb totes les ciutats, qualitats i encanteris."/>
 
-                        <TextBlock Grid.Row="9" Grid.Column="0" Text="Port d'ingesta" VerticalAlignment="Center" Margin="0,0,0,10"/>
-                        <TextBlock Grid.Row="9" Grid.Column="1" x:Name="PortText" Text="5099" Margin="0,0,0,10" Foreground="{StaticResource MutedBrush}"/>
+                        <TextBlock Grid.Row="10" Grid.Column="0" Text="Port d'ingesta" VerticalAlignment="Center" Margin="0,0,0,10"/>
+                        <TextBlock Grid.Row="10" Grid.Column="1" x:Name="PortText" Text="5099" Margin="0,0,0,10" Foreground="{StaticResource MutedBrush}"/>
 
-                        <TextBlock Grid.Row="10" Grid.Column="0" Text="Objectes amb preus a la BD" VerticalAlignment="Center" Margin="0,0,0,10"/>
-                        <TextBlock Grid.Row="10" Grid.Column="1" x:Name="ApiItemsText" Text="-" Margin="0,0,0,10" Foreground="{StaticResource MutedBrush}"/>
+                        <TextBlock Grid.Row="11" Grid.Column="0" Text="Objectes amb preus a la BD" VerticalAlignment="Center" Margin="0,0,0,10"/>
+                        <TextBlock Grid.Row="11" Grid.Column="1" x:Name="ApiItemsText" Text="-" Margin="0,0,0,10" Foreground="{StaticResource MutedBrush}"/>
 
-                        <StackPanel Grid.Row="11" Grid.Column="1" Orientation="Horizontal" Margin="0,4,0,10">
+                        <StackPanel Grid.Row="12" Grid.Column="1" Orientation="Horizontal" Margin="0,4,0,10">
                             <Button Content="Desar" Click="Save_Click" Background="#24406B"/>
                             <Button Content="Sincronitzar catàleg d'items" Click="SyncItems_Click" Margin="8,0,0,0"/>
                         </StackPanel>
 
-                        <TextBlock Grid.Row="12" Grid.Column="0" Grid.ColumnSpan="2" TextWrapping="Wrap"
+                        <TextBlock Grid.Row="13" Grid.Column="0" Grid.ColumnSpan="2" TextWrapping="Wrap"
                                    Foreground="{StaticResource MutedBrush}" FontSize="11.5" Margin="0,8,0,0"
-                                   Text="El client local s'engega sense finestra (albiondata-client.exe -i http://localhost:5099 -nogui) i envia les dades a aquesta app. Si actives l'enviament públic, també rebrà el projecte AODP (mateixes dades, cap cost). Els preferits es consulten a l'API en obrir l'app. La neteja de la BD esborra preus i ordres antics; conserva el catàleg i la configuració."/>
+                                   Text="El client local s'engega sense finestra (albiondata-client.exe -i http://localhost:5099 -nogui) i envia les dades a aquesta app. Si actives l'enviament públic, també rebrà el projecte AODP (mateixes dades, cap cost). Els preferits es consulten a l'API en obrir l'app; desmarca l'actualització automàtica per pausar-ho. La neteja de la BD esborra preus i ordres antics; conserva el catàleg i la configuració."/>
                     </Grid>
                 </ScrollViewer>
             </TabItem>
@@ -540,11 +558,13 @@
         <!-- Log -->
         <Border Grid.Row="2" Background="#0B0D12" BorderBrush="{StaticResource BorderBrush2}" BorderThickness="0,1,0,0">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Top" Text=" REGISTRE" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="12,6,0,2"/>
+                <TextBlock DockPanel.Dock="Top" Text=" REGISTRE  (desplaça't amunt per llegir; les línies noves no et mouen del lloc)"
+                           FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="12,6,0,2"/>
                 <TextBox x:Name="LogBox" IsReadOnly="True" BorderThickness="0" Background="Transparent"
                          Foreground="#9FB0C8" FontFamily="Consolas" FontSize="11.5"
                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                         TextWrapping="NoWrap" Margin="12,0,12,8"/>
+                         TextWrapping="NoWrap" Margin="12,0,12,8"
+                         ToolTip="Pots seleccionar i copiar el text. Si puges, el registre deixa de saltar a baix fins que tornis al final."/>
             </DockPanel>
         </Border>
     </Grid>
